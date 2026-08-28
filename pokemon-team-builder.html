@@ -192,7 +192,7 @@
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
       </div>
       <div class="set-block">
-        <h3>Team scoring weights</h3>
+        <h3>Team scoring weights <span class="hint">(focus a slider: ← / → or − / +; PageUp/PageDown ×5)</span></h3>
         <div id="weightRows"></div>
         <details class="adv">
           <summary>Advanced factors</summary>
@@ -1207,6 +1207,20 @@ function typeBadge(t) {
   b.style.background = TYPE_COLORS[t] || '#666';
   return b;
 }
+function kbdAdjust(ev, run) {
+  const r = ev.target;
+  const step = parseFloat(r.step) || 1;
+  const mn = parseFloat(r.min), mx = parseFloat(r.max);
+  let v = parseFloat(r.value);
+  if (ev.key === '+' || ev.key === '=') v += step;
+  else if (ev.key === '-' || ev.key === '_') v -= step;
+  else if (ev.key === 'PageUp') v += step * 5;
+  else if (ev.key === 'PageDown') v -= step * 5;
+  else return;
+  ev.preventDefault();
+  r.value = String(Math.max(mn, Math.min(mx, v)));
+  run();
+}
 function renderSettings() {
   const s = state.settings;
   document.getElementById('capDisplay').textContent = s.cap;
@@ -1234,7 +1248,10 @@ function renderSettings() {
     range.type = 'range'; range.min = 0; range.max = 200; range.value = v;
     const wv = el('span', 'wv', String(v));
     const sync = () => { range.value = s.weights[k]; wv.textContent = s.weights[k]; save(); schedule(); };
-    range.oninput = () => { s.weights[k] = +range.value; wv.textContent = range.value; save(); schedule(); };
+    const apply = () => { s.weights[k] = +range.value; wv.textContent = range.value; save(); schedule(); };
+    range.oninput = apply;
+    range.onkeydown = ev => kbdAdjust(ev, apply);
+    range.title = '← / → or − / + (PageUp/PageDown ×5)';
     const minus = el('button', 'sec sm', '−');
     minus.title = 'Decrease by 5';
     minus.onclick = () => { s.weights[k] = Math.max(0, (s.weights[k] || 0) - 5); sync(); };
@@ -1261,7 +1278,10 @@ function renderSettings() {
     const [mn, mx, st] = ranges[k];
     range.min = mn; range.max = mx; range.step = st; range.value = s.factors[k];
     const wv = el('span', 'wv', String(s.factors[k]));
-    range.oninput = () => { s.factors[k] = +range.value; wv.textContent = range.value; save(); schedule(); };
+    const apply = () => { s.factors[k] = +range.value; wv.textContent = range.value; save(); schedule(); };
+    range.oninput = apply;
+    range.onkeydown = ev => kbdAdjust(ev, apply);
+    range.title = '← / → or − / + (PageUp/PageDown ×5)';
     row.appendChild(range); row.appendChild(wv);
     fr2.appendChild(row);
   }
