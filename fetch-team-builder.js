@@ -399,6 +399,7 @@ async function main() {
     263:  { '': [264], 'galar': [10175] },                       // zigzagoon: linoone / linoone-galar
     264:  { '': [], 'galar': [862] },                            // linoone: none / obstagoon
     550:  { '': [], 'white-striped': [902] },                    // basculin: none / basculegion
+    215:  { '': [461], 'hisui': [903] },                        // sneasel: weavile / (hisui form) sneasler
     562:  { '': [563], 'galar': [867] },                         // yamask: cofagrigus / runerigus
   };
   for (const [sid, map] of Object.entries(EVO_FIXUPS)) evoMap[Number(sid)] = map;
