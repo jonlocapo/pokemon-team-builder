@@ -182,11 +182,12 @@
       <div class="set-block">
         <h3>Level cap</h3>
         <div class="btn-row" style="margin-bottom:6px">
-          <span class="cap-display" id="capDisplay">20</span>
-          <span class="hint">Raise by</span>
-          <input type="number" id="capStep" value="5" min="1" max="50" style="width:56px">
+          <span class="cap-display" id="capDisplay">12</span>
+          <span class="hint">Ladder</span>
+          <input type="text" id="capLadder" value="12, 19, 26, 34, 42, 45, 48, 55, 58, 62, 70" style="width:230px" title="Cap rungs, comma-separated (leave empty to use the +step fallback)">
           <button onclick="raiseCap()">Raise cap</button>
         </div>
+        <div class="hint">Soulgold's caps: badge flags raise the rung (12 → 19 → 26 → 34 → 42 → 45 → 48 → 55 → 58 → 62 → 70). Soft cap: at-cap mons still earn reduced exp — deprioritized, not dead.</div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
       </div>
@@ -432,7 +433,8 @@ const STORAGE_KEY = 'pkmnTeamBuilder_v1';
 let uid = 1;
 let state = {
   settings: {
-    cap: 20, capStep: 5, capHistory: [20],
+    cap: 12, capStep: 5, capLadder: [12, 19, 26, 34, 42, 45, 48, 55, 58, 62, 70], capHistory: [12],
+
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:35, capEvo:30 },
     teamCollapsed: false,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
@@ -1208,7 +1210,17 @@ function typeBadge(t) {
 function renderSettings() {
   const s = state.settings;
   document.getElementById('capDisplay').textContent = s.cap;
-  document.getElementById('capStep').value = s.capStep;
+  if (Array.isArray(s.capLadder) && s.capLadder.length) document.getElementById('capLadder').value = s.capLadder.join(', ');
+  else document.getElementById('capLadder').value = '';
+  const ladderInp = document.getElementById('capLadder');
+  ladderInp.onchange = () => {
+    const nums = ladderInp.value.split(',').map(x => parseInt(x.trim(), 10)).filter(x => !isNaN(x) && x > 0).sort((a, b) => a - b);
+    s.capLadder = nums;
+    if (nums.length && !nums.includes(s.cap)) s.cap = nums[0];
+    if (nums.length) { s.capHistory = nums.slice(0, nums.indexOf(s.cap) + 1); }
+    save(); renderAll();
+  };
+  ladderInp.onkeydown = ev => { if (ev.key === 'Enter') ladderInp.onchange(); };
   const hr = document.getElementById('capHistoryRow');
   hr.innerHTML = '';
   for (const h of s.capHistory) hr.appendChild(el('span', 'chip capchip' + (h === s.cap ? ' cur' : ''), 'cap ' + h));
@@ -1896,18 +1908,22 @@ function closeModal() {
   for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay']) document.getElementById(id).style.display = 'none';
 }
 function raiseCap() {
-  const step = Math.max(1, parseInt(document.getElementById('capStep').value, 10) || 5);
   const s = state.settings;
-  s.capHistory.push(s.cap + step);
-  s.cap += step;
+  const ladder = Array.isArray(s.capLadder) && s.capLadder.length ? s.capLadder : null;
+  let next = null;
+  if (ladder) next = ladder.find(l => l > s.cap);
+  const target = next !== null && next !== undefined ? next : s.cap + Math.max(1, parseInt(document.getElementById('capStep').value, 10) || 5);
+  s.capHistory.push(target);
+  s.cap = target;
   save(); renderAll();
 }
 function newGame() {
   if (!confirm('Start a new game? This clears the box and resets the cap ladder. Export a JSON first to keep this run.')) return;
   state.box = [];
-  state.settings.cap = 20;
+  state.settings.cap = 12;
   state.settings.capStep = 5;
-  state.settings.capHistory = [20];
+  state.settings.capLadder = [12, 19, 26, 34, 42, 45, 48, 55, 58, 62, 70];
+  state.settings.capHistory = [12];
   save(); renderAll();
 }
 function exportState() {
