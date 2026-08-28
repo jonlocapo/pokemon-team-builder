@@ -40,6 +40,15 @@
   details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 
   .main-grid { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
+  #teamsPanel {
+    position: sticky; bottom: 0; z-index: 60;
+    max-height: 62vh; display: flex; flex-direction: column;
+    background: var(--panel);
+    box-shadow: 0 -8px 20px rgba(0, 0, 0, .45);
+    border-top: 2px solid var(--accent);
+    margin-bottom: 0 !important;
+  }
+  #teamList { overflow-y: auto; }
   @media (max-width: 1100px) { .main-grid { grid-template-columns: 1fr; } }
   .panel-title { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; font-weight: 700; }
 
@@ -210,7 +219,7 @@
     <div class="card-grid" id="boxGrid"></div>
   </div>
 
-  <div class="panel" style="margin-bottom:0">
+  <div class="panel" id="teamsPanel">
     <div class="panel-title" style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none" onclick="toggleTeamPanel()">
       <span id="teamCaret" style="display:inline-block;width:14px">▾</span>
       Best teams <span class="hint" id="searchMeta"></span>
