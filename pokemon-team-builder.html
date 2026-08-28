@@ -1364,15 +1364,28 @@ function renderMonCard(e, p) {
   const acts = el('div', 'mon-actions');
   const editBtn = el('button', 'sec sm', 'Edit');
   editBtn.onclick = () => openEdit(e.id);
-  const evoBtn = el('button', 'sec sm', 'Evolve');
   const kids = evoChildrenOfEntry(e);
-  evoBtn.disabled = kids.length === 0;
-  if (kids.length) evoBtn.title = 'Evolve to ' + kids.map(k => {
-    const f2 = FORM_BY_ID.get(k); const sp = SPECIES_BY_ID.get(k);
-    return f2 ? f2.label : (sp ? sp.name : k);
-  }).join(' / ');
-  evoBtn.onclick = () => evolveEntry(e.id);
-  acts.appendChild(editBtn); acts.appendChild(evoBtn);
+  // quick cap action: mark at the current cap, re-park a freed mon, or clear an at-cap mark
+  const cur = state.settings.cap;
+  const r = e.reachedCap;
+  const capLabel = (r != null && r >= cur) ? 'Cap ✓' : (r != null ? 'Re-cap ' + cur : 'Cap ' + cur);
+  const capBtn = el('button', 'sec sm', capLabel);
+  capBtn.title = capLabel === 'Cap ✓' ? 'At cap — click to clear the mark' : 'Click when it reaches cap ' + cur;
+  capBtn.onclick = () => {
+    if (e.reachedCap != null && e.reachedCap >= state.settings.cap) e.reachedCap = null;
+    else e.reachedCap = state.settings.cap;
+    save(); renderAll();
+  };
+  acts.appendChild(editBtn); acts.appendChild(capBtn);
+  if (kids.length) { // the Evolve button vanishes once there is nothing left to evolve into
+    const evoBtn = el('button', 'sec sm', 'Evolve');
+    evoBtn.title = 'Evolve to ' + kids.map(k => {
+      const f2 = FORM_BY_ID.get(k); const sp = SPECIES_BY_ID.get(k);
+      return f2 ? f2.label : (sp ? sp.name : k);
+    }).join(' / ');
+    evoBtn.onclick = () => evolveEntry(e.id);
+    acts.appendChild(evoBtn);
+  }
   card.appendChild(acts);
   const del = el('button', 'mon-del', '✕');
   del.onclick = () => { state.box = state.box.filter(x => x.id !== e.id); save(); renderAll(); };
