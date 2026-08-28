@@ -436,7 +436,7 @@ let state = {
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:35, capEvo:30 },
     teamCollapsed: false,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
-               maxAtCap:2, maxTerminal:2, archetype:12, redundancy:18, fit:4, shiny:1.1, potential:3, methodSpread:1,
+               maxAtCap:2, maxTerminal:2, termDup:[12,22,34,48], archetype:12, redundancy:18, fit:4, shiny:1.1, potential:3, methodSpread:1,
                typeDup:[8,20,35,55], speciesDup:5 },
   },
   box: [], // { id, species, form, level, reachedCap, nature, ability }
@@ -999,7 +999,13 @@ function scoreTeam(team, profiles) {
   const atCap = picked.filter(x => x.prof.atCap).length;
   if (atCap > f.maxAtCap) parts.capEvo -= 25 * (atCap - f.maxAtCap);
   const terminal = picked.filter(x => x.prof.evoStatus === 'terminal').length;
-  if (terminal > f.maxTerminal) parts.capEvo -= 15 * (terminal - f.maxTerminal);
+  if (terminal > f.maxTerminal) {
+    // escalating member penalty: 3rd terminal −12, 4th −34 total, 5th −56, 6th −104…
+    // (softer than the type-dupe ladder, but high enough to beat BSR gaps)
+    const extras = terminal - f.maxTerminal;
+    const ladder = f.termDup || [12, 22, 34, 48];
+    for (let i = 0; i < extras; i++) parts.capEvo -= ladder[Math.min(i, ladder.length - 1)];
+  }
   const megaCount = ps.filter(v => v.isMega).length;
   if (megaCount > 1) parts.capEvo -= 80 * (megaCount - 1);
   // passive utility abilities (pickup) credit the whole team
