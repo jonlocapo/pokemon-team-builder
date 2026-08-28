@@ -39,7 +39,7 @@
   details.adv { margin-top: 8px; }
   details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 
-  .main-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 480px); gap: 14px; align-items: start; }
+  .main-grid { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
   @media (max-width: 1100px) { .main-grid { grid-template-columns: 1fr; } }
   .panel-title { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; font-weight: 700; }
 
@@ -211,7 +211,11 @@
   </div>
 
   <div class="panel" style="margin-bottom:0">
-    <div class="panel-title">Best teams <span class="hint" id="searchMeta"></span></div>
+    <div class="panel-title" style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none" onclick="toggleTeamPanel()">
+      <span id="teamCaret" style="display:inline-block;width:14px">▾</span>
+      Best teams <span class="hint" id="searchMeta"></span>
+    </div>
+    <div class="hint" style="margin-bottom:8px">Teams dock at the bottom — click the header to collapse/expand.</div>
     <div id="teamList"></div>
   </div>
 </div>
@@ -344,7 +348,7 @@ const ABILITY_DEFS = {
   'regenerator':{hp:1.35}, 'multiscale':{hp:1.35}, 'shadow-shield':{hp:1.35}, 'wonder-guard':{wonderGuard:true},
   'magic-guard':{hp:1.5}, 'magic-bounce':{hp:1.35}, 'sturdy':{hp:1.1},
   'shield-dust':{hp:1.3}, 'purifying-salt':{hp:1.2,chart:{ghost:.5}},
-  'poison-heal':{hp:1.2}, 'disguise':{hp:1.2}, 'natural-cure':{hp:1.15}, 'shed-skin':{hp:1.1}, 'ripen':{bulk:1.05},
+  'poison-heal':{hp:1.35}, 'disguise':{hp:1.2}, 'natural-cure':{hp:1.15}, 'shed-skin':{hp:1.1}, 'ripen':{bulk:1.05},
   'rock-head':{atk:1.2}, // Double-Edge / Flare Blitz for free over the weaker alternatives
   'ice-face':{hp:1.15}, 'thick-fat':{hp:1.1,chart:{fire:.5,ice:.5}},
   'fur-coat':{defFn:b=>Math.min(4.5,2+72/b)*b}, 'ice-scales':{spd:1.8},
@@ -421,6 +425,7 @@ let state = {
   settings: {
     cap: 20, capStep: 5, capHistory: [20],
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:35, capEvo:30 },
+    teamCollapsed: false,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, archetype:12, redundancy:18, fit:4, shiny:1.1, potential:3, methodSpread:1,
                typeDup:[8,20,35,55], speciesDup:5 },
@@ -467,7 +472,13 @@ function formsFromArg(entry, form) {
   return form ? FORM_BY_ID.get(form) : null;
 }
 function typesOf(entry, form) { const f = formsFromArg(entry, form); return f ? f.types : speciesOf(entry).types; }
-function statsOf(entry, form) { const f = formsFromArg(entry, form); return f ? f.stats : speciesOf(entry).stats; }
+function statsOf(entry, form) {
+  const f = formsFromArg(entry, form);
+  if (f) return f.stats;
+  // per-mon base-stat override (old-gen games: Gen 1 special split, pre-nerf stats, …)
+  if (entry.statsOverride) return entry.statsOverride;
+  return speciesOf(entry).stats;
+}
 function abilitiesOf(entry, form) { const f = formsFromArg(entry, form); return f ? f.abilities : speciesOf(entry).abilities; }
 function dispName(entry, form) { const f = formsFromArg(entry, form); return f ? f.label : speciesOf(entry).name; }
 function isMegaFormId(formId) { const fm = formId ? FORM_BY_ID.get(formId) : null; return !!fm && fm.kind === 'mega'; }
@@ -528,6 +539,23 @@ function evoChildrenOf(id, variant) {
   return [];
 }
 function formVariantOfId(id) { const f = FORM_BY_ID.get(id); return f ? f.variant : ''; }
+// Entry-aware evolution: a per-mon evoOverride (old-gen lines) replaces the natural chain.
+function evoChildrenOfEntry(entry) {
+  if (entry.evoOverride) return entry.evoOverride.slice();
+  return evoChildrenOf(entry.species, variantOf(entry));
+}
+function descendantsOfEntry(entry) {
+  const seen = new Set([entry.species]);
+  const stack = evoChildrenOfEntry(entry).slice();
+  while (stack.length) {
+    const cur = stack.pop();
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    for (const k of evoChildrenOf(cur, formVariantOfId(cur))) if (!seen.has(k)) stack.push(k);
+  }
+  seen.delete(entry.species);
+  return seen;
+}
 function descendantsOf(id, variant) {
   const seen = new Set([id]);
   const stack = evoChildrenOf(id, variant).slice();
@@ -657,10 +685,10 @@ function computeProfiles() {
   const seenKey = new Set();
   const boxHas = (o, sid) => o.species === sid || (o.form && o.form === sid);
   for (const e of box) {
-    const kids = evoChildrenOf(e.species, variantOf(e));
+    const kids = evoChildrenOfEntry(e);
     const canEvolve = kids.length > 0;
     if (!canEvolve) { status.set(e.id, 'terminal'); continue; }
-    const desc = descendantsOf(e.species, variantOf(e));
+    const desc = descendantsOfEntry(e);
     // missing goals = descendants not yet represented in the box
     let anyGoal = false;
     let uniqueGoal = false;
@@ -671,11 +699,11 @@ function computeProfiles() {
       let covered = false;
       for (const o of box) {
         if (o.id === e.id) continue;
-        if (!evoChildrenOf(o.species, variantOf(o)).length) continue;
+        if (!evoChildrenOfEntry(o).length) continue;
         // only a LATER-stage mon of the same line may take over the goal:
         // Pupitar (inside Larvitar's line) covers Tyranitar; Larvitar cannot supersede Pupitar
         if (!desc.has(o.species) && !(o.form && desc.has(o.form))) continue;
-        if (descendantsOf(o.species, variantOf(o)).has(g)) { covered = true; break; }
+        if (descendantsOfEntry(o).has(g)) { covered = true; break; }
       }
       if (!covered) { uniqueGoal = true; break; }
     }
@@ -826,7 +854,7 @@ function finalEvoBst(entry) {
   const cached = FINAL_BST_CACHE.get(key);
   if (cached !== undefined) return cached;
   let best = bstOfSpeciesId(entry.form ? entry.form : entry.species);
-  for (const d of descendantsOf(entry.species, variantOf(entry))) {
+  for (const d of descendantsOfEntry(entry)) {
     const b = bstOfSpeciesId(d);
     if (b > best) best = b;
   }
@@ -843,7 +871,7 @@ const METHOD_FACTORS = { f: 1.15, t: 0.95, s: 0.9, i: 0.95 };
 const METHOD_GLYPHS = { f: '❤', t: '↔', s: '◆', i: '◈' };
 const METHOD_NAMES = { f: 'friendship', t: 'trade', s: 'stone', i: 'item' };
 function evoMethodFactorOf(e, box) {
-  const kids = evoChildrenOf(e.species, variantOf(e));
+  const kids = evoChildrenOfEntry(e);
   if (!kids.length) return { f: 1, code: null };
   const open = kids.filter(k => !box.some(o => o.id !== e.id && (o.species === k || (o.form && o.form === k))));
   const list = (open.length ? open : kids).map(k => EVO_METHODS[k]).filter(Boolean);
@@ -1309,7 +1337,7 @@ function renderMonCard(e, p) {
   if (p.atCap) chips.appendChild(el('span', 'tag atcap', 'AT CAP ×' + p.capFactor.toFixed(2)));
   if (p.freedGap > 0) chips.appendChild(el('span', 'tag freed', 'FREED ×' + p.capFactor.toFixed(2)));
   if (p.evoStatus === 'designated') {
-    const kids = evoChildrenOf(e.species, variantOf(e));
+    const kids = evoChildrenOfEntry(e);
     const kidName = k => (SPECIES_BY_ID.get(k) ? SPECIES_BY_ID.get(k).name : (FORM_BY_ID.get(k) ? FORM_BY_ID.get(k).label : '?')) + (EVO_METHODS[k] ? ' ' + (METHOD_GLYPHS[EVO_METHODS[k]] || '') : '');
     const name = kids.length === 1 ? kidName(kids[0]) : kids.slice(0, 2).map(kidName).join(' | ') + (kids.length > 2 ? ' (+' + (kids.length - 2) + ')' : '');
     chips.appendChild(el('span', 'tag evo', 'EVOLVING→' + name));
@@ -1322,7 +1350,7 @@ function renderMonCard(e, p) {
   const editBtn = el('button', 'sec sm', 'Edit');
   editBtn.onclick = () => openEdit(e.id);
   const evoBtn = el('button', 'sec sm', 'Evolve');
-  const kids = evoChildrenOf(e.species, variantOf(e));
+  const kids = evoChildrenOfEntry(e);
   evoBtn.disabled = kids.length === 0;
   if (kids.length) evoBtn.title = 'Evolve to ' + kids.map(k => {
     const f2 = FORM_BY_ID.get(k); const sp = SPECIES_BY_ID.get(k);
@@ -1337,17 +1365,28 @@ function renderMonCard(e, p) {
   return card;
 }
 
+function toggleTeamPanel() {
+  state.settings.teamCollapsed = !state.settings.teamCollapsed;
+  save(); renderTeams();
+}
 function renderTeams() {
+  const collapsed = !!state.settings.teamCollapsed;
+  document.getElementById('teamCaret').textContent = collapsed ? '▸' : '▾';
   const t0 = performance.now();
   const results = searchTeams();
   const dt = Math.round(performance.now() - t0);
-  document.getElementById('searchMeta').textContent = state.box.length > 6 ? ' · searched in ' + dt + 'ms' : '';
   const list = document.getElementById('teamList');
   list.innerHTML = '';
   if (!results.length) {
     list.appendChild(el('div', 'empty', 'Add Pokémon to your box first.'));
     return;
   }
+  if (collapsed) {
+    const top = results[0].score.total.toFixed(1);
+    list.appendChild(el('div', 'hint', '★ Best score ' + top + ' — click “Best teams” to expand (' + dt + 'ms to search).'));
+    return;
+  }
+  document.getElementById('searchMeta').textContent = state.box.length > 6 ? ' · searched in ' + dt + 'ms' : '';
   results.forEach((r, i) => list.appendChild(renderTeamCard(r, i)));
 }
 
@@ -1453,7 +1492,7 @@ function addToBox(species, form) {
 function evolveEntry(id) {
   const e = state.box.find(x => x.id === id);
   if (!e) return;
-  const kids = evoChildrenOf(e.species, variantOf(e));
+  const kids = evoChildrenOfEntry(e);
   if (!kids.length) return;
   const choose = k => {
     const f = FORM_BY_ID.get(k);
@@ -1635,6 +1674,37 @@ function openEdit(id, branches) {
   } else note.textContent = 'No ability: rated with base stats only.';
   af.appendChild(note);
   body.appendChild(af);
+  const sof = el('div', 'field');
+  sof.appendChild(el('label', null, 'Base stats override (old-gen edits — Gen 1 special split, pre-nerf stats, …)'));
+  const statRow = el('div', 'stat-preview');
+  const stLbl = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
+  const curOv = (e.statsOverride || statsOf(e)).slice();
+  const inputs = [];
+  for (let i = 0; i < 6; i++) {
+    const cell = el('div', 'sp-stat');
+    cell.appendChild(el('span', null, stLbl[i]));
+    const inp = document.createElement('input');
+    inp.type = 'number'; inp.min = 1; inp.max = 255; inp.value = curOv[i];
+    inp.style.width = '100%'; inp.style.textAlign = 'center'; inp.style.fontSize = '11px';
+    const fi = i;
+    inp.onchange = () => {
+      const v = Math.max(1, Math.min(255, parseInt(inp.value, 10) || 1));
+      const ov = (e.statsOverride || statsOf(e)).slice();
+      ov[fi] = v;
+      e.statsOverride = ov;
+      save(); renderAll(); openEdit(e.id);
+    };
+    inputs.push(inp);
+    cell.appendChild(inp);
+    statRow.appendChild(cell);
+  }
+  sof.appendChild(statRow);
+  if (e.statsOverride) {
+    const resetBtn = el('button', 'sec sm', 'Reset to natural stats');
+    resetBtn.onclick = () => { e.statsOverride = null; save(); renderAll(); openEdit(e.id); };
+    sof.appendChild(resetBtn);
+  }
+  body.appendChild(sof);
   const cf = el('div', 'field');
   cf.appendChild(el('label', null, 'Level cap'));
   const r = e.reachedCap;
@@ -1659,7 +1729,7 @@ function openEdit(id, branches) {
   btnRow.appendChild(markBtn); btnRow.appendChild(clearBtn);
   cf.appendChild(btnRow);
   body.appendChild(cf);
-  const kids = evoChildrenOf(e.species, variantOf(e));
+  const kids = evoChildrenOfEntry(e);
   if (kids.length) {
     const ef = el('div', 'field');
     ef.appendChild(el('label', null, 'Evolution'));
@@ -1669,6 +1739,30 @@ function openEdit(id, branches) {
     }).join(' / '));
     evoBtn.onclick = () => { closeModal(); evolveEntry(e.id); };
     ef.appendChild(evoBtn);
+    const evoLbl = el('label', null, 'Evolution targets (old-gen override — names or dex ids, comma-separated)');
+    evoLbl.style.marginTop = '8px';
+    ef.appendChild(evoLbl);
+    const evoInp = document.createElement('input');
+    evoInp.type = 'text';
+    const naturalKids = evoChildrenOf(e.species, variantOf(e));
+    evoInp.value = (e.evoOverride && e.evoOverride.length ? e.evoOverride : naturalKids).map(k => {
+      const f2 = FORM_BY_ID.get(k); const sp = SPECIES_BY_ID.get(k);
+      return f2 ? f2.label : (sp ? sp.name : k);
+    }).join(', ');
+    evoInp.onchange = () => {
+      const raw = evoInp.value.split(',').map(s => s.trim()).filter(Boolean);
+      const ids = [];
+      for (const r of raw) {
+        if (/^\d+$/.test(r)) ids.push(parseInt(r, 10));
+        else {
+          const hit = LABEL_TO_ENTRY.get(r.toLowerCase());
+          if (hit) ids.push(hit.form || hit.species);
+        }
+      }
+      e.evoOverride = ids.length ? ids : null;
+      save(); renderAll(); openEdit(e.id);
+    };
+    ef.appendChild(evoInp);
     body.appendChild(ef);
   }
   const acts = el('div', 'modal-actions');
