@@ -359,7 +359,7 @@ const ABILITY_DEFS = {
   'shield-dust':{hp:1.3}, 'purifying-salt':{hp:1.2,chart:{ghost:.5}},
   'poison-heal':{hp:1.35}, 'disguise':{hp:1.2}, 'natural-cure':{hp:1.15}, 'shed-skin':{hp:1.1}, 'ripen':{bulk:1.05},
   'rock-head':{atk:1.2}, // Double-Edge / Flare Blitz for free over the weaker alternatives
-  'ice-face':{hp:1.15}, 'thick-fat':{hp:1.1,chart:{fire:.5,ice:.5}},
+  'ice-face':{hp:1.15}, 'thick-fat':{chart:{fire:.5,ice:.5}}, // chart-only: halved fire/ice damage
   'fur-coat':{defFn:b=>Math.min(4.5,2+72/b)*b}, 'ice-scales':{spd:1.8},
   'filter':{bulk:1.15}, 'solid-rock':{bulk:1.15}, 'prism-armor':{bulk:1.15},
   'intimidate':{def:1.3}, 'unaware':{bulk:1.15}, 'fluffy':{defFn:b=>Math.min(4.5,2+72/b)*b,chart:{fire:2}},
