@@ -334,8 +334,8 @@ const ABILITY_DEFS = {
   'pickup':{utility:3}, // out-of-battle item farming: a small passive bonus for the whole team
   'grim-neigh':{power:1.05}, 'defiant':{power:1.05}, 'competitive':{power:1.05},
   'speed-boost':{spe:1.1}, 'quick-feet':{spe:1.05},
-  'regenerator':{hp:1.35}, 'multiscale':{hp:1.35}, 'shadow-shield':{hp:1.35},
-  'magic-guard':{hp:1.5}, 'wonder-guard':{hp:1.6}, 'magic-bounce':{hp:1.25}, 'sturdy':{hp:1.1},
+  'regenerator':{hp:1.35}, 'multiscale':{hp:1.35}, 'shadow-shield':{hp:1.35}, 'wonder-guard':{wonderGuard:true},
+  'magic-guard':{hp:1.5}, 'magic-bounce':{hp:1.35}, 'sturdy':{hp:1.1},
   'shield-dust':{hp:1.3}, 'purifying-salt':{hp:1.2,chart:{ghost:.5}},
   'poison-heal':{hp:1.2}, 'disguise':{hp:1.2}, 'natural-cure':{hp:1.15}, 'shed-skin':{hp:1.1},
   'rock-head':{atk:1.1, hp:1.1},
@@ -526,6 +526,7 @@ function defMults(entry, form) {
     let m = 1;
     for (const ty of types) { const x = TYPE_CHART[t][ty]; if (x !== undefined) m *= x; }
     if (ab && ab.chart && ab.chart[t] !== undefined) m *= ab.chart[t];
+    if (ab && ab.wonderGuard && m <= 1) m = 0; // wonder guard: only super-effective damage lands
     out[i] = m;
   }
   return out;
@@ -1556,6 +1557,7 @@ function openEdit(id, branches) {
       if (def.stabOverride) bits.push('STAB → ' + def.stabOverride);
       if (def.coverage) bits.push('ignores ' + [...new Set(Object.values(def.coverage).flat())].join(', ') + ' immunity');
       if (def.utility) bits.push('team utility +' + def.utility);
+      if (def.wonderGuard) bits.push('only super-effective hits land (chart)');
       note.innerHTML = '<b>' + (bits.length ? bits.join(' · ') : 'rated neutral') + '</b> — applies to effective stats &amp; team score';
     } else note.textContent = 'Not in the multiplier table — rated neutral (1.0).';
   } else note.textContent = 'No ability: rated with base stats only.';
