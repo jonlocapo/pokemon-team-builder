@@ -1233,8 +1233,16 @@ function renderSettings() {
     const range = document.createElement('input');
     range.type = 'range'; range.min = 0; range.max = 200; range.value = v;
     const wv = el('span', 'wv', String(v));
+    const sync = () => { range.value = s.weights[k]; wv.textContent = s.weights[k]; save(); schedule(); };
     range.oninput = () => { s.weights[k] = +range.value; wv.textContent = range.value; save(); schedule(); };
-    row.appendChild(range); row.appendChild(wv);
+    const minus = el('button', 'sec sm', '−');
+    minus.title = 'Decrease by 5';
+    minus.onclick = () => { s.weights[k] = Math.max(0, (s.weights[k] || 0) - 5); sync(); };
+    const plus = el('button', 'sec sm', '+');
+    plus.title = 'Increase by 5';
+    plus.onclick = () => { s.weights[k] = Math.min(200, (s.weights[k] || 0) + 5); sync(); };
+    row.appendChild(range);
+    row.appendChild(minus); row.appendChild(wv); row.appendChild(plus);
     wr.appendChild(row);
   }
   const fr2 = document.getElementById('factorRows');
