@@ -1243,12 +1243,14 @@ function renderSettings() {
   const wlabels = { stats:'Base stats', statBalance:'Stat balance', typing:'Typing quality', typeBalance:'Typing balance', offense:'Offensive coverage', capEvo:'Cap & team rules' };
   for (const [k, v] of Object.entries(s.weights)) {
     const row = el('div', 'w-row');
-    row.appendChild(el('span', null, wlabels[k]));
+    const labelSpan = el('span', null, wlabels[k]);
     const range = document.createElement('input');
     range.type = 'range'; range.min = 0; range.max = 200; range.value = v;
+    labelSpan.onclick = () => range.focus();
+    row.appendChild(labelSpan);
     const wv = el('span', 'wv', String(v));
-    const sync = () => { range.value = s.weights[k]; wv.textContent = s.weights[k]; save(); schedule(); };
-    const apply = () => { s.weights[k] = +range.value; wv.textContent = range.value; save(); schedule(); };
+    const sync = () => { range.value = s.weights[k]; wv.textContent = s.weights[k]; save(); scheduleScoring(); };
+    const apply = () => { s.weights[k] = +range.value; wv.textContent = range.value; save(); scheduleScoring(); };
     range.oninput = apply;
     range.onkeydown = ev => kbdAdjust(ev, apply);
     range.title = '← / → or − / + (PageUp/PageDown ×5)';
@@ -1272,13 +1274,15 @@ function renderSettings() {
   const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[1,3,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1], speciesDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
-    row.appendChild(el('span', null, flabels[k]));
+    const labelSpan = el('span', null, flabels[k]);
+    labelSpan.onclick = () => range.focus();
+    row.appendChild(labelSpan);
     const range = document.createElement('input');
     range.type = 'range';
     const [mn, mx, st] = ranges[k];
     range.min = mn; range.max = mx; range.step = st; range.value = s.factors[k];
     const wv = el('span', 'wv', String(s.factors[k]));
-    const apply = () => { s.factors[k] = +range.value; wv.textContent = range.value; save(); schedule(); };
+    const apply = () => { s.factors[k] = +range.value; wv.textContent = range.value; save(); scheduleScoring(); };
     range.oninput = apply;
     range.onkeydown = ev => kbdAdjust(ev, apply);
     range.title = '← / → or − / + (PageUp/PageDown ×5)';
@@ -1992,6 +1996,12 @@ let scheduleTimer = null;
 function schedule() {
   clearTimeout(scheduleTimer);
   scheduleTimer = setTimeout(renderAll, 120);
+}
+// Re-score without rebuilding the settings panel: rebuilding the slider rows would
+// destroy the focused element and kill keyboard control after a single keypress.
+function scheduleScoring() {
+  clearTimeout(scheduleTimer);
+  scheduleTimer = setTimeout(() => { renderBox(); renderTeams(); }, 120);
 }
 function renderAll() {
   renderSettings();
