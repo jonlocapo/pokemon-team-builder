@@ -2246,10 +2246,70 @@ function decodeMon3(buf, rec, mode, resolver) {
   return { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form, shiny };
 }
 
+// ── Soulgold / HnS-fork sector saves ──────────────────────────────
+// 32 x 4096-byte sectors, dual rotating save slots. Sector footer at +0xFF4:
+// id u16, checksum u16, signature 0x08012025 u32 (+0xFF8), counter u32 (+0xFFC).
+// Storage = logical sector ids 5..13 of the newest slot; 15 legacy boxes x 30 x
+// 76-byte BoxPokemon at storage offset 4. PLAINTEXT (no encryption, no shuffle):
+// species = u16&0x7FF at +0x20, exp 24-bit at +0x24, nature = (pid%25)^(byte0x12&0x1F),
+// shiny = flag bit (+0x1D & 0x40) or the classic PID rule. Empty slots have the
+// hasSpecies flag (byte +0x13 & 0x02) clear.
+function scanSoulgold(buf) {
+  const SECTOR = 4096, DATA = 3968, FOOT = 4084, SIGN = 0x08012025;
+  if (buf.length < 32 * SECTOR) return [];
+  const byLogical = new Map();
+  for (let i = 0; i < 32; i++) {
+    const o = i * SECTOR;
+    if (u32(buf, o + FOOT + 4) !== SIGN) continue;
+    const id = u16(buf, o + FOOT);
+    if (!(id >= 0 && id <= 13)) continue;
+    const counter = u32(buf, o + FOOT + 8);
+    const prev = byLogical.get(id);
+    if (!prev || counter > prev.counter) byLogical.set(id, i);
+  }
+  if (byLogical.size < 2) return [];
+  const storage = new Uint8Array(9 * DATA);
+  let got = 0;
+  for (let k = 0; k < 9; k++) {
+    const phys = byLogical.get(5 + k);
+    if (phys === undefined) continue;
+    storage.set(buf.slice(phys * SECTOR, phys * SECTOR + DATA), k * DATA);
+    got++;
+  }
+  if (!got) return [];
+  const resolver = speciesResolver('expansion');
+  const rates = (DEX_DATA.growth && DEX_DATA.growth.rateById) || {};
+  const out = [];
+  const boxKeys = new Set();
+  for (let b = 0; b < 15; b++) for (let s = 0; s < 30; s++) {
+    const off = 4 + (b * 30 + s) * 76;
+    if ((storage[off + 0x13] & 0x02) === 0) continue;
+    const pid = u32(storage, off), oid = u32(storage, off + 4);
+    const raw = u16(storage, off + 0x20) & 0x7FF;
+    if (!raw) continue;
+    const nat = resolver.resolve(raw);
+    if (!nat || nat > 1025) continue;
+    const exp = u32(storage, off + 0x24) & 0xFFFFFF;
+    const rate = rates[nat] || 'medium';
+    const level = levelFromExp(exp, rate);
+    if (level < 1 || level > 100) continue;
+    const natureIdx = (pid % 25) ^ (storage[off + 0x12] & 0x1F);
+    const shiny = (storage[off + 0x1D] & 0x40) !== 0 || ((((pid >>> 16) ^ (oid >>> 16)) & 0xFFFF) < 8);
+    const m = { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form: null, shiny };
+    const key = m.nat + '|' + m.level + '|' + (m.nature || '') + (m.shiny ? '|s' : '');
+    if (boxKeys.has(key)) continue;
+    boxKeys.add(key);
+    out.push(m);
+  }
+  return out;
+}
+
 // ── parse a .sav buffer ──
 // Returns { format, candidate, mons, unknownCount, modeOptions }
 function parseSav(buf) {
   const arr = new Uint8Array(buf);
+  const sg = scanSoulgold(arr);
+  if (sg.length >= 1) return { format: 'soulgold (HnS sector save)', mode: 'soulgold', mons: sg };
   const recs = scanGen3(arr);
   if (recs.length >= 1) {
     // determine the best mode
@@ -2327,7 +2387,7 @@ function openSavImport() {
     reader.readAsArrayBuffer(file.files[0]);
   };
   body.appendChild(drop);
-  body.appendChild(el('div', 'hint', 'Detects Gen 1 (R/B/Y), Gen 3 vanilla (RSE/FRLG/Emerald) and rh-hideout/pokeemerald-expansion based hacks (released 1.x line, incl. the 1.8–1.16 bitfield/checksum formats). Party + all boxes are read with checksum validation. Unreleased 2.x saves and hacks with fully custom species tables (e.g. Unbound) may need the species.h loader or manual fixing.'));
+  body.appendChild(el('div', 'hint', 'Detects Gen 1 (R/B/Y), Gen 3 vanilla (RSE/FRLG/Emerald), rh-hideout/pokeemerald-expansion hacks (1.x bitfield/checksum) and HnS-fork hacks with sector saves (Soulgold: dual rotating slots, plaintext box records, hasSpecies-validated). Hacks with fully custom species tables may need the species.h loader or manual fixing.'));
   // species.h loader
   const hRow = el('div', 'btn-row');
   hRow.style.marginTop = '8px';
@@ -2364,8 +2424,11 @@ function decodeAllMons(buf, mode) {
 }
 function switchSavMode(mode) {
   savMode = mode;
-  savMons = mode === 'gen1' ? savMons : decodeAllMons(savBuf, mode);
-  savFormat = mode === 'expansion' ? 'gen3 RHH-expansion (rh-hideout 1.x+)' : mode === 'custom' ? 'gen3 custom species.h' : 'gen3 vanilla (RSE/FRLG/Emerald)';
+  if (mode === 'soulgold') savMons = savBuf ? scanSoulgold(savBuf) : [];
+  else savMons = mode === 'gen1' ? savMons : decodeAllMons(savBuf, mode);
+  savFormat = mode === 'expansion' ? 'gen3 RHH-expansion (rh-hideout 1.x+)'
+    : mode === 'soulgold' ? 'soulgold (HnS sector save)'
+    : mode === 'custom' ? 'gen3 custom species.h' : 'gen3 vanilla (RSE/FRLG/Emerald)';
   renderSavPreview();
 }
 function renderSavPreview() {
@@ -2385,7 +2448,7 @@ function renderSavPreview() {
   const modeRow = el('div', 'btn-row');
   modeRow.style.marginBottom = '8px';
   modeRow.appendChild(el('span', 'hint', 'Decode mode: '));
-  const modes = [['vanilla', 'Gen 3 vanilla'], ['expansion', 'RHH expansion'], ['custom', 'species.h']];
+  const modes = [['vanilla', 'Gen 3 vanilla'], ['expansion', 'RHH expansion'], ['soulgold', 'Soulgold/HnS'], ['custom', 'species.h']];
   for (const [k, label] of modes) {
     const c = el('span', 'chip' + (savMode === k ? ' on' : ''), label);
     c.onclick = () => switchSavMode(k);
