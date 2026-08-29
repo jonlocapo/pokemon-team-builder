@@ -180,14 +180,29 @@
     <summary style="cursor:pointer;font-weight:700;color:var(--text);font-size:13px">Settings</summary>
     <div class="settings-grid" style="margin-top:10px">
       <div class="set-block">
-        <h3>Level cap</h3>
-        <div class="btn-row" style="margin-bottom:6px">
-          <span class="cap-display" id="capDisplay">12</span>
-          <span class="hint">Ladder</span>
-          <input type="text" id="capLadder" value="12, 19, 26, 34, 42, 45, 48, 55, 58, 62, 70" style="width:230px" title="Cap rungs, comma-separated (leave empty to use the +step fallback)">
-          <button onclick="raiseCap()">Raise cap</button>
+        <h3>Mode &amp; level gate</h3>
+        <div class="chip-row" style="margin-bottom:8px">
+          <span class="chip" id="modeChipCap" onclick="setMode('cap')" title="Badge-flag caps (Soulgold)">Cap ladder</span>
+          <span class="chip" id="modeChipLevel" onclick="setMode('level')" title="Plain levels, no caps (Blue, randomizers)">Level target</span>
         </div>
-        <div class="hint">Soulgold's caps: badge flags raise the rung (12 → 19 → 26 → 34 → 42 → 45 → 48 → 55 → 58 → 62 → 70). Soft cap: at-cap mons still earn reduced exp — deprioritized, not dead.</div>
+        <div id="capBlock" style="margin-bottom:6px">
+          <div class="btn-row" style="margin-bottom:6px">
+            <span class="cap-display" id="capDisplay">12</span>
+            <span class="hint">Ladder</span>
+            <input type="text" id="capLadder" value="12, 19, 26, 34, 42, 45, 48, 55, 58, 62, 70" style="width:230px" title="Cap rungs, comma-separated (leave empty to use the +step fallback)">
+            <button onclick="raiseCap()">Raise cap</button>
+          </div>
+          <div class="hint">Soulgold's caps: badge flags raise the rung (12 → 19 → 26 → 34 → 42 → 45 → 48 → 55 → 58 → 62 → 70). Soft cap: at-cap mons still earn reduced exp — deprioritized, not dead.</div>
+        </div>
+        <div id="levelBlock" style="margin-bottom:6px;display:none">
+          <div class="btn-row" style="margin-bottom:6px">
+            <span class="cap-display" id="levelTargetDisplay">25</span>
+            <span class="hint">Target level (where the game is)</span>
+            <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
+            <button onclick="raiseLevel()">Raise target +5</button>
+          </div>
+          <div class="hint">Mons AHEAD of the target are carries (≤2, ×0.9); mons BEHIND it are catching up (up to ×1.2). Teams with a wide level spread are penalized — keep the party level-coherent.</div>
+        </div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
       </div>
@@ -434,6 +449,7 @@ let uid = 1;
 let state = {
   settings: {
     cap: 12, capStep: 5, capLadder: [12, 19, 26, 34, 42, 45, 48, 55, 58, 62, 70], capHistory: [12],
+    mode: 'cap', levelTarget: 25, levelStep: 5,
 
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:55, capEvo:30 },
     teamCollapsed: false,
@@ -652,6 +668,16 @@ function defensiveTypeScore(entry, form) {
   return score;
 }
 
+// Level mode: no cap ladder — the target level is where the game is. Mons AHEAD of it
+// are carries (deprioritized, capped at maxAtCap per team); mons BEHIND are catching up
+// and get a priority boost for their XP need (mirror of the freed-boost philosophy).
+function levelFactorOf(entry) {
+  const T = state.settings.levelTarget || 1;
+  const lvl = entry.level == null ? T : entry.level;
+  if (lvl > T) return { f: 0.9, atCap: true, freed: 0 };
+  if (lvl === T) return { f: 1.0, atCap: false, freed: 0 };
+  return { f: Math.min(1.2, 1 + 0.2 * ((T - lvl) / 10)), atCap: false, freed: 0 };
+}
 function capFactorOf(entry) {
   const c = entry.reachedCap;
   const f = state.settings.factors;
@@ -764,7 +790,8 @@ function computeProfiles() {
              isMega: isMegaFormId(form) };
   };
   for (const e of box) {
-    const cap = capFactorOf(e);
+    const levelMode = state.settings.mode === 'level';
+    const cap = levelMode ? levelFactorOf(e) : capFactorOf(e);
     const evoStatus = status.get(e.id);
     const mf = evoStatus === 'designated' ? evoMethodFactorOf(e, box) : { f: 1, code: null };
     const evoFactor = evoStatus === 'designated' ? f.evoBoost * mf.f : evoStatus === 'terminal' ? f.terminal : 1;
@@ -1010,6 +1037,12 @@ function scoreTeam(team, profiles) {
   }
   const megaCount = ps.filter(v => v.isMega).length;
   if (megaCount > 1) parts.capEvo -= 80 * (megaCount - 1);
+  // level mode: teams should be level-coherent — a wide spread (a L30 + five L10s) is clunky
+  if (state.settings.mode === 'level') {
+    const lvls = picked.map(x => x.t.e.level == null ? state.settings.levelTarget : x.t.e.level);
+    const spread = Math.max(...lvls) - Math.min(...lvls);
+    if (spread > 3) parts.capEvo -= Math.min(35, (spread / Math.max(state.settings.levelTarget || 1, 1)) * 25);
+  }
   // passive utility abilities (pickup) credit the whole team
   for (const x of picked) {
     const ab = ABILITY_DEFS[(x.t.e.ability || '').replace(/^H:/, '')];
@@ -1221,8 +1254,25 @@ function kbdAdjust(ev, run) {
   r.value = String(Math.max(mn, Math.min(mx, v)));
   run();
 }
+function setMode(m) {
+  state.settings.mode = m;
+  save(); renderAll();
+}
+function raiseLevel() {
+  const step = Math.max(1, parseInt(document.getElementById('levelTarget').value, 10) || 5);
+  state.settings.levelTarget = Math.max(1, Math.min(100, (state.settings.levelTarget || 25) + step));
+  state.settings.levelStep = step;
+  save(); renderAll();
+}
 function renderSettings() {
   const s = state.settings;
+  const lm = s.mode === 'level';
+  document.getElementById('modeChipCap').className = 'chip' + (lm ? '' : ' on');
+  document.getElementById('modeChipLevel').className = 'chip' + (lm ? ' on' : '');
+  document.getElementById('capBlock').style.display = lm ? 'none' : '';
+  document.getElementById('levelBlock').style.display = lm ? '' : 'none';
+  document.getElementById('levelTargetDisplay').textContent = s.levelTarget || 25;
+  document.getElementById('levelTarget').value = s.levelTarget || 25;
   document.getElementById('capDisplay').textContent = s.cap;
   if (Array.isArray(s.capLadder) && s.capLadder.length) document.getElementById('capLadder').value = s.capLadder.join(', ');
   else document.getElementById('capLadder').value = '';
@@ -1330,9 +1380,10 @@ function renderBox() {
     s.lastChild.style.color = color;
     return s;
   };
-  summary.appendChild(mk(pv.filter(p => p.atCap).length, 'at cap', 'var(--bad)'));
+  const levelMode3 = state.settings.mode === 'level';
+  summary.appendChild(mk(pv.filter(p => p.atCap).length, levelMode3 ? 'ahead' : 'at cap', 'var(--bad)'));
   summary.appendChild(document.createTextNode(' · '));
-  summary.appendChild(mk(pv.filter(p => p.freedGap > 0).length, 'freed', 'var(--good)'));
+  summary.appendChild(mk(pv.filter(p => p.freedGap > 0 || (levelMode3 && p.capFactor > 1 && !p.atCap)).length, levelMode3 ? 'behind' : 'freed', 'var(--good)'));
   summary.appendChild(document.createTextNode(' · '));
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'designated').length, 'evolving', 'var(--info)'));
   summary.appendChild(document.createTextNode(' · '));
@@ -1392,9 +1443,11 @@ function renderMonCard(e, p) {
     + ' · BSR ' + (p.bestVariant.BSR || 0).toFixed(0)
     + ' · POT ' + (p.bestVariant.potential || 0)));
   const chips = el('div', 'mon-chips');
+  const levelMode = state.settings.mode === 'level';
   if (e.shiny) chips.appendChild(el('span', 'tag shiny', 'SHINY'));
-  if (p.atCap) chips.appendChild(el('span', 'tag atcap', 'AT CAP ×' + p.capFactor.toFixed(2)));
+  if (p.atCap) chips.appendChild(el('span', 'tag atcap', (levelMode ? 'AHEAD' : 'AT CAP') + ' ×' + p.capFactor.toFixed(2)));
   if (p.freedGap > 0) chips.appendChild(el('span', 'tag freed', 'FREED ×' + p.capFactor.toFixed(2)));
+  if (levelMode && !p.atCap && p.capFactor > 1) chips.appendChild(el('span', 'tag freed', 'BEHIND ×' + p.capFactor.toFixed(2)));
   if (p.evoStatus === 'designated') {
     const kids = evoChildrenOfEntry(e);
     const kidName = k => (SPECIES_BY_ID.get(k) ? SPECIES_BY_ID.get(k).name : (FORM_BY_ID.get(k) ? FORM_BY_ID.get(k).label : '?')) + (EVO_METHODS[k] ? ' ' + (METHOD_GLYPHS[EVO_METHODS[k]] || '') : '');
@@ -1500,9 +1553,11 @@ function renderTeamCard(r, rank) {
     sub.appendChild(el('span', 'role', v.role));
     if (v.isMega) sub.appendChild(el('span', 'tag atcap', 'MEGA'));
     if (t.e.level) sub.appendChild(el('span', null, 'Lv' + t.e.level));
+    const levelMode2 = state.settings.mode === 'level';
     if (t.e.shiny) sub.appendChild(el('span', 'tag shiny', 'SHINY'));
-    if (prof.atCap) sub.appendChild(el('span', 'tag atcap', 'AT CAP'));
+    if (prof.atCap) sub.appendChild(el('span', 'tag atcap', levelMode2 ? 'ahead' : 'AT CAP'));
     if (prof.freedGap > 0) sub.appendChild(el('span', 'tag freed', 'freed'));
+    if (levelMode2 && !prof.atCap && prof.capFactor > 1) sub.appendChild(el('span', 'tag freed', 'behind'));
     if (prof.evoStatus === 'designated') sub.appendChild(el('span', 'tag evo', 'evolving'));
     if (prof.evoStatus === 'terminal') sub.appendChild(el('span', 'tag term', 'done'));
     slot.appendChild(sub);
@@ -1746,6 +1801,17 @@ function openEdit(id, branches) {
   } else note.textContent = 'No ability: rated with base stats only.';
   af.appendChild(note);
   body.appendChild(af);
+  const lf = el('div', 'field');
+  lf.appendChild(el('label', null, 'Level ' + (state.settings.mode === 'level' ? '(drives Level mode)' : '(cosmetic in Cap mode)')));
+  const lvlInp = document.createElement('input');
+  lvlInp.type = 'number'; lvlInp.min = 1; lvlInp.max = 100; lvlInp.value = e.level || '';
+  lvlInp.onchange = () => {
+    const v = parseInt(lvlInp.value, 10);
+    e.level = v >= 1 && v <= 100 ? v : null;
+    save(); renderAll(); openEdit(e.id);
+  };
+  lf.appendChild(lvlInp);
+  body.appendChild(lf);
   const sof = el('div', 'field');
   sof.appendChild(el('label', null, 'Base stats override (old-gen edits — Gen 1 special split, pre-nerf stats, …)'));
   const statRow = el('div', 'stat-preview');
