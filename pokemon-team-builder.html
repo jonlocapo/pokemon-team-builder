@@ -331,8 +331,8 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   </section>
 
   <section class="pane pane-team" id="teamsPanel">
-      <div class="pane-head" style="cursor:pointer;user-select:none" onclick="toggleTeamPanel()">
-        <span id="teamCaret">▾</span> Teams <span class="hint" id="searchMeta"></span>
+      <div class="pane-head" id="teamHead" title="Collapse in vertical mode">
+        <span id="teamCaret" style="display:none">▾</span> Teams <span class="hint" id="searchMeta"></span>
       </div>
       <div id="teamList" class="pane-team-list"></div>
     </section>
@@ -1619,13 +1619,16 @@ function renderMonCard(e, p) {
   return card;
 }
 
-function toggleTeamPanel() {
-  state.settings.teamCollapsed = !state.settings.teamCollapsed;
-  save(); renderTeams();
+function isVerticalMode() {
+  return window.matchMedia && window.matchMedia('(max-width: 1050px)').matches;
 }
 function renderTeams() {
-  const collapsed = !!state.settings.teamCollapsed;
-  document.getElementById('teamCaret').textContent = collapsed ? '▸' : '▾';
+  const vertical = isVerticalMode();
+  const collapsed = vertical && !!state.settings.teamCollapsed;
+  const caret = document.getElementById('teamCaret');
+  if (caret) { caret.style.display = vertical ? 'inline-block' : 'none'; caret.textContent = collapsed ? '▸' : '▾'; }
+  const head = document.getElementById('teamHead');
+  if (head) head.onclick = vertical ? () => { state.settings.teamCollapsed = !state.settings.teamCollapsed; save(); renderTeams(); } : null;
   const t0 = performance.now();
   const results = searchTeams();
   const dt = Math.round(performance.now() - t0);
@@ -1635,12 +1638,11 @@ function renderTeams() {
     list.appendChild(el('div', 'empty', 'Add Pokémon to your box first.'));
     return;
   }
+  document.getElementById('searchMeta').textContent = state.box.length > 6 ? ' · searched in ' + dt + 'ms' : '';
   if (collapsed) {
-    const top = results[0].score.total.toFixed(1);
-    list.appendChild(el('div', 'hint', '★ Best score ' + top + ' — click “Best teams” to expand (' + dt + 'ms to search).'));
+    list.appendChild(el('div', 'hint', '★ Best ' + results[0].score.total.toFixed(1) + ' — click Teams to expand.'));
     return;
   }
-  document.getElementById('searchMeta').textContent = state.box.length > 6 ? ' · searched in ' + dt + 'ms' : '';
   results.forEach((r, i) => list.appendChild(renderTeamCard(r, i)));
 }
 
@@ -1768,6 +1770,10 @@ function addToBox(species, form, opts) {
   if (o.nature) entry.nature = o.nature;
   if (o.ability) entry.ability = o.ability;
   if (o.shiny) entry.shiny = true;
+  if (o.statsOverride) entry.statsOverride = o.statsOverride;
+  if (o.ivs) entry.ivs = o.ivs;
+  if (o.evs) entry.evs = o.evs;
+  if (o.evoOverride) entry.evoOverride = o.evoOverride;
   state.box.push(entry);
   save(); renderAll();
 }
@@ -1799,36 +1805,9 @@ function evolveEntry(id) {
 //  UI: edit modal
 // ══════════════════════════════════════════════════════════════════
 let editEntryId = null;
-function openEdit(id, branches) {
-  editEntryId = id;
-  const e = state.box.find(x => x.id === id);
-  if (!e) return;
-  const body = document.getElementById('editBody');
-  body.innerHTML = '';
-  document.getElementById('editTitle').textContent = dispName(e);
-  document.getElementById('editSub').textContent = '#' + String(dexNo(e)).padStart(3, '0') + ' · BST ' + statsOf(e).reduce((a, b) => a + b, 0)
-    + (e.level ? ' · Lv' + e.level : '') + (formOf(e) ? ' · ' + formOf(e).label : '');
-  if (branches) {
-    const f = el('div', 'field');
-    f.appendChild(el('label', null, 'Evolve into'));
-    for (const b of branches) {
-      const btn = el('button', 'sec', b.label);
-      btn.style.margin = '0 6px 6px 0';
-      btn.onclick = () => {
-        const ee = state.box.find(x => x.id === editEntryId);
-        const f2 = FORM_BY_ID.get(b.k);
-        if (f2) { ee.species = f2.baseId; ee.form = b.k; }
-        else { ee.species = b.k; ee.form = null; }
-        const avail = abilitiesOf(ee);
-        if (ee.ability && !avail.includes(ee.ability)) ee.ability = avail[0] || null;
-        save(); renderAll(); closeModal();
-      };
-      f.appendChild(btn);
-    }
-    body.appendChild(f);
-    document.getElementById('editOverlay').style.display = 'flex';
-    return;
-  }
+function entryEditorFields(body, entry, after) {
+  const e = entry;
+  if (!entry.species || !SPECIES_BY_ID.get(entry.species)) return;
   const forms = tickableFormsOf(e.species);
   if (forms.length) {
     const f = el('div', 'field');
@@ -1847,7 +1826,7 @@ function openEdit(id, branches) {
         e.avail = [...availSet];
         const formAbil = fid ? abilitiesOf(e, fid) : null;
         if (formAbil && e.ability && !formAbil.includes(e.ability)) e.ability = formAbil[0] || null;
-        save(); renderAll(); openEdit(e.id);
+        after(e);
       };
       return c;
     };
@@ -1860,7 +1839,7 @@ function openEdit(id, branches) {
   const sf = el('div', 'field');
   sf.appendChild(el('label', null, 'Shiny'));
   const sChip = el('span', 'chip' + (e.shiny ? ' on' : ''), e.shiny ? '✨ Shiny' : '✨ Not shiny');
-  sChip.onclick = () => { e.shiny = !e.shiny; save(); renderAll(); openEdit(e.id); };
+  sChip.onclick = () => { e.shiny = !e.shiny; after(e); };
   sf.appendChild(sChip);
   sf.appendChild(el('div', 'hint', 'Shinies get a priority bonus (cosmetic preference).'));
   body.appendChild(sf);
@@ -1878,7 +1857,7 @@ function openEdit(id, branches) {
     nsel.appendChild(o);
   }
   nsel.value = e.nature || '';
-  nsel.onchange = () => { e.nature = nsel.value || null; save(); renderAll(); openEdit(e.id); };
+  nsel.onchange = () => { e.nature = nsel.value || null; after(e); };
   nf.appendChild(nsel);
   const stBase = statsOf(e);
   const stEff = effectiveStats(e);
@@ -1926,7 +1905,7 @@ function openEdit(id, branches) {
   }
   asel.appendChild(cust);
   asel.value = e.ability || '';
-  asel.onchange = () => { e.ability = asel.value || null; save(); renderAll(); openEdit(e.id); };
+  asel.onchange = () => { e.ability = asel.value || null; after(e); };
   af.appendChild(asel);
   const note = el('div', 'abl-note');
   if (e.ability) {
@@ -1963,7 +1942,7 @@ function openEdit(id, branches) {
   lvlInp.onchange = () => {
     const v = parseInt(lvlInp.value, 10);
     e.level = v >= 1 && v <= 100 ? v : null;
-    save(); renderAll(); openEdit(e.id);
+    after(e);
   };
   lf.appendChild(lvlInp);
   body.appendChild(lf);
@@ -1985,7 +1964,7 @@ function openEdit(id, branches) {
       const ov = (e.statsOverride || statsOf(e)).slice();
       ov[fi] = v;
       e.statsOverride = ov;
-      save(); renderAll(); openEdit(e.id);
+      after(e);
     };
     inputs.push(inp);
     cell.appendChild(inp);
@@ -1994,10 +1973,43 @@ function openEdit(id, branches) {
   sof.appendChild(statRow);
   if (e.statsOverride) {
     const resetBtn = el('button', 'sec sm', 'Reset to natural stats');
-    resetBtn.onclick = () => { e.statsOverride = null; save(); renderAll(); openEdit(e.id); };
+    resetBtn.onclick = () => { e.statsOverride = null; after(e); };
     sof.appendChild(resetBtn);
   }
   body.appendChild(sof);
+}
+
+function openEdit(id, branches) {
+  editEntryId = id;
+  const e = state.box.find(x => x.id === id);
+  if (!e) return;
+  const body = document.getElementById('editBody');
+  body.innerHTML = '';
+  document.getElementById('editTitle').textContent = dispName(e);
+  document.getElementById('editSub').textContent = '#' + String(dexNo(e)).padStart(3, '0') + ' · BST ' + statsOf(e).reduce((a, b) => a + b, 0)
+    + (e.level ? ' · Lv' + e.level : '') + (formOf(e) ? ' · ' + formOf(e).label : '');
+  if (branches) {
+    const f = el('div', 'field');
+    f.appendChild(el('label', null, 'Evolve into'));
+    for (const b of branches) {
+      const btn = el('button', 'sec', b.label);
+      btn.style.margin = '0 6px 6px 0';
+      btn.onclick = () => {
+        const ee = state.box.find(x => x.id === editEntryId);
+        const f2 = FORM_BY_ID.get(b.k);
+        if (f2) { ee.species = f2.baseId; ee.form = b.k; }
+        else { ee.species = b.k; ee.form = null; }
+        const avail = abilitiesOf(ee);
+        if (ee.ability && !avail.includes(ee.ability)) ee.ability = avail[0] || null;
+        save(); renderAll(); closeModal();
+      };
+      f.appendChild(btn);
+    }
+    body.appendChild(f);
+    document.getElementById('editOverlay').style.display = 'flex';
+    return;
+  }
+  entryEditorFields(body, e, () => { save(); renderAll(); openEdit(e.id); });
   const cf = el('div', 'field');
   cf.appendChild(el('label', null, 'Level cap'));
   const r = e.reachedCap;
@@ -2115,7 +2127,7 @@ function renderPicker() {
     const tb = el('span', 'pf');
     for (const t of sp.types) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
-    row.onclick = () => { pendingSpecies = sp.id; pendingForm = null; renderPicker(); };
+    row.onclick = () => { pendingSpecies = sp.id; pendingForm = null; pendingDraft = freshDraft(); renderPicker(); };
     list.appendChild(row);
   }
   count.textContent = found + ' entries';
@@ -2123,94 +2135,60 @@ function renderPicker() {
 function renderPendingAdd() {
   const holder = document.getElementById('pendingAdd');
   holder.innerHTML = '';
-  if (!pendingSpecies && !pendingForm) {
-    holder.appendChild(el('div', 'hint', 'Pick a Pokémon — level, nature, shiny and form options are baked into the add below.'));
+  const draft = pendingDraft;
+  if (!draft.species || !SPECIES_BY_ID.get(draft.species)) {
+    const ph = el('div', 'pending-card');
+    ph.appendChild(el('div', 'pending-title', 'Pick a Pokémon'));
+    ph.appendChild(el('div', 'hint', 'Level, nature, ability, form and shiny options appear here — ready before you add.'));
+    holder.appendChild(ph);
     return;
   }
-  const sp = SPECIES_BY_ID.get(pendingSpecies || FORM_BY_ID.get(pendingForm).baseId);
   const card = el('div', 'pending-card');
-  card.appendChild(el('div', 'pending-title', (pendingForm ? FORM_BY_ID.get(pendingForm).label : sp.name)));
-  const row1 = el('div', 'pending-grid');
-  // form select (base + tickable + separate forms)
-  const formsAll = (FORMS_BY_BASE.get(sp.id) || []);
-  const fSel = document.createElement('select');
-  const baseOpt = document.createElement('option');
-  baseOpt.value = ''; baseOpt.textContent = 'Base form';
-  fSel.appendChild(baseOpt);
-  for (const f of formsAll) {
-    const opt = document.createElement('option');
-    opt.value = f.id; opt.textContent = f.label;
-    fSel.appendChild(opt);
-  }
-  fSel.value = pendingForm || '';
-  fSel.onchange = () => { pendingForm = fSel.value || null; renderPicker(); };
-  const fWrap = el('div', 'pend-field');
-  fWrap.appendChild(el('label', null, 'Form'));
-  fWrap.appendChild(fSel);
-  row1.appendChild(fWrap);
-  // level
-  const lvlInp = document.createElement('input');
-  lvlInp.type = 'number'; lvlInp.min = 1; lvlInp.max = 100; lvlInp.placeholder = 'Lv';
-  lvlInp.value = pendingLevel || '';
-  lvlInp.oninput = () => { pendingLevel = parseInt(lvlInp.value, 10) || null; };
-  const lWrap = el('div', 'pend-field');
-  lWrap.appendChild(el('label', null, 'Level'));
-  lWrap.appendChild(lvlInp);
-  row1.appendChild(lWrap);
-  // nature
-  const nSel = document.createElement('select');
-  const noneN = document.createElement('option');
-  noneN.value = ''; noneN.textContent = '—';
-  nSel.appendChild(noneN);
-  for (const n of NATURE_NAMES) {
-    const opt = document.createElement('option');
-    opt.value = n; opt.textContent = n[0].toUpperCase() + n.slice(1);
-    nSel.appendChild(opt);
-  }
-  nSel.value = pendingNature || '';
-  nSel.onchange = () => { pendingNature = nSel.value || null; };
-  const nWrap = el('div', 'pend-field');
-  nWrap.appendChild(el('label', null, 'Nature'));
-  nWrap.appendChild(nSel);
-  row1.appendChild(nWrap);
-  // ability (from the species' real abilities + none)
-  const aSel = document.createElement('select');
-  const noneA = document.createElement('option');
-  noneA.value = ''; noneA.textContent = '—';
-  aSel.appendChild(noneA);
-  const abils = abilitiesOf({ species: sp.id, form: pendingForm || null });
-  for (const a of abils) {
-    const opt = document.createElement('option');
-    opt.value = a; opt.textContent = prettyAbility(a);
-    aSel.appendChild(opt);
-  }
-  aSel.value = pendingAbility || '';
-  aSel.onchange = () => { pendingAbility = aSel.value || null; };
-  const aWrap = el('div', 'pend-field');
-  aWrap.appendChild(el('label', null, 'Ability'));
-  aWrap.appendChild(aSel);
-  row1.appendChild(aWrap);
-  // shiny chip
-  const sChip = el('span', 'chip' + (pendingShiny ? ' on' : ''), pendingShiny ? '✨ Shiny' : '✨');
-  sChip.onclick = () => { pendingShiny = !pendingShiny; renderPicker(); };
-  const sWrap = el('div', 'pend-field');
-  sWrap.appendChild(el('label', null, 'Shiny'));
-  sWrap.appendChild(sChip);
-  row1.appendChild(sWrap);
-  card.appendChild(row1);
+  const title = el('div', 'pending-title', '');
+  card.appendChild(title);
+  const fields = el('div');
+  card.appendChild(fields);
+  const syncTitle = () => {
+    const f = draft.form ? FORM_BY_ID.get(draft.form) : null;
+    title.textContent = f ? f.label : SPECIES_BY_ID.get(draft.species).name;
+  };
+  syncTitle();
+  entryEditorFields(fields, draft, () => syncTitle());
+  const acts = el('div', 'btn-row');
+  acts.style.marginTop = '8px';
   const addBtn = el('button', '', 'Add to box');
+  addBtn.disabled = !draft.species;
   addBtn.onclick = () => {
-    addToBox(pendingSpecies || FORM_BY_ID.get(pendingForm).baseId, pendingForm,
-      { level: pendingLevel, nature: pendingNature, shiny: pendingShiny, ability: pendingAbility });
-    pendingSpecies = null; pendingForm = null; pendingLevel = null; pendingNature = null; pendingAbility = null; pendingShiny = false;
+    if (!draft.species) return;
+    const f = draft.form || null;
+    addToBox(draft.species, f, {
+      level: draft.level, nature: draft.nature, ability: draft.ability,
+      shiny: draft.shiny, statsOverride: draft.statsOverride,
+      ivs: draft.ivs, evs: draft.evs, evoOverride: draft.evoOverride,
+      avail: draft.avail,
+    });
+    pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft();
     const searchInp = document.getElementById('pickerSearch');
     if (searchInp) searchInp.value = '';
     renderPicker();
   };
-  card.appendChild(addBtn);
+  const clearBtn = el('button', 'sec', 'Reset');
+  clearBtn.onclick = () => { pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft(); renderPicker(); };
+  acts.appendChild(addBtn); acts.appendChild(clearBtn);
+  card.appendChild(acts);
   holder.appendChild(card);
 }
-let pendingLevel = null, pendingNature = null, pendingAbility = null, pendingShiny = false;
+function freshDraft() {
+  const p = pendingSpecies || (pendingForm ? FORM_BY_ID.get(pendingForm).baseId : 0);
+  return {
+    id: -1, species: p, form: pendingForm || null, avail: pendingForm ? [pendingForm] : [],
+    level: null, reachedCap: null, nature: null, ability: null, shiny: false,
+    statsOverride: null, ivs: null, evs: null, evoOverride: null,
+  };
+}
+let pendingDraft = freshDraft();
+
+
 
 // ══════════════════════════════════════════════════════════════════
 //  UI: misc actions
@@ -2303,7 +2281,9 @@ function raiseCap() {
   const ladder = Array.isArray(s.capLadder) && s.capLadder.length ? s.capLadder : null;
   let next = null;
   if (ladder) next = ladder.find(l => l > s.cap);
-  const target = next !== null && next !== undefined ? next : s.cap + Math.max(1, parseInt(document.getElementById('capStep').value, 10) || 5);
+  const stepEl = document.getElementById('capStep');
+  const stepVal = stepEl ? parseInt(stepEl.value, 10) : s.capStep;
+  const target = next !== null && next !== undefined ? next : s.cap + Math.max(1, stepVal || 5);
   s.capHistory.push(target);
   s.cap = target;
   save(); renderAll();
@@ -2964,10 +2944,11 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v4'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v5'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
+renderPicker();
 document.getElementById('buildStamp').textContent = BUILD_VER + ' ' + BUILD_TS;
 </script>
 </body>
