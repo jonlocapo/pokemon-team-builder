@@ -1547,7 +1547,7 @@ function renderSettings() {
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread', speciesDup:'Duplicate species penalty',
   };
-  const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[1,3,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1], speciesDup:[0,12,1] };
+  const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1], speciesDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, flabels[k]);
@@ -3159,7 +3159,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v17'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v18'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
