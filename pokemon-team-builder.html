@@ -590,6 +590,7 @@ let state = {
 function migrateEntry(e) {
   if (e && !Array.isArray(e.avail)) e.avail = e.form ? [e.form] : [];
   if (e && e.shiny == null) e.shiny = false;
+  if (e && e.availBase === undefined) e.availBase = true;
   return e;
 }
 function save() {
@@ -831,11 +832,14 @@ function defensiveTypeScore(entry, form) {
 // are carries (deprioritized, capped at maxAtCap per team); mons BEHIND are catching up
 // and get a priority boost for their XP need (mirror of the freed-boost philosophy).
 function levelFactorOf(entry) {
+  // readiness model: unset level = unknown (neutral); AT the target = ready bonus;
+  // ahead of the target = carry penalty; behind = slightly under neutral.
   const T = state.settings.levelTarget || 1;
-  const lvl = entry.level == null ? T : entry.level;
+  const lvl = entry.level == null ? null : entry.level;
+  if (lvl == null) return { f: 1.0, atCap: false, freed: 0 };
   if (lvl > T) return { f: 0.9, atCap: true, freed: 0 };
-  if (lvl === T) return { f: 1.0, atCap: false, freed: 0 };
-  return { f: Math.min(1.2, 1 + 0.2 * ((T - lvl) / 10)), atCap: false, freed: 0 };
+  if (lvl === T) return { f: 1.1, atCap: false, freed: 0 };
+  return { f: Math.max(0.88, 1 - 0.008 * (T - lvl)), atCap: false, freed: 0 };
 }
 function capFactorOf(entry) {
   const c = entry.reachedCap;
@@ -953,11 +957,20 @@ function computeProfiles() {
     const cap = levelMode ? levelFactorOf(e) : capFactorOf(e);
     const evoStatus = status.get(e.id);
     const mf = evoStatus === 'designated' ? evoMethodFactorOf(e, box) : { f: 1, code: null };
-    const evoFactor = evoStatus === 'designated' ? f.evoBoost * mf.f : evoStatus === 'terminal' ? f.terminal : 1;
+    // shiny: exempt from the done-evolving penalty while it can still evolve —
+    // only a shiny that truly cannot evolve (no kids) takes the terminal hit.
+    const canEvolve = evoChildrenOfEntry(e).length > 0;
+    const evoFactor = evoStatus === 'designated' ? f.evoBoost * mf.f
+      : evoStatus === 'terminal' ? ((e.shiny && canEvolve) ? 1 : f.terminal) : 1;
     // Regional ("caught-as") forms have NO base variant: a Galarian Slowpoke is a
     // Galarian Slowpoke — it must never be scored with Kantonian stats/types.
     const regional = e.form && isSeparateForm(FORM_BY_ID.get(e.form));
-    const variants = regional ? [buildVariant(e, e.form)] : [buildVariant(e, BASE_FORM)];
+    // base + mega can both be usable: every ticked form AND the base are separate
+    // candidates, and a team can never hold two variants of the same individual.
+    const includeBase = regional || e.availBase !== false;
+    const variants = [];
+    if (regional) variants.push(buildVariant(e, e.form));
+    else if (includeBase) variants.push(buildVariant(e, BASE_FORM));
     const avail = regional ? [] : (Array.isArray(e.avail) ? e.avail : (e.form ? [e.form] : []));
     const seen = new Set([null]);
     for (const fid of avail) {
@@ -965,6 +978,7 @@ function computeProfiles() {
       seen.add(fid);
       variants.push(buildVariant(e, fid));
     }
+    if (!variants.length) variants.push(buildVariant(e, BASE_FORM));
     const shinyMult = e.shiny ? (f.shiny || 1.1) : 1;
     const overallMult = abilityDef(e) && abilityDef(e).overall ? abilityDef(e).overall : 1;
     const pot = finalEvoBst(e);
@@ -980,6 +994,7 @@ function computeProfiles() {
     profiles.set(e.id, {
       e, variants, bestVariant: best,
       capFactor: cap.f, atCap: cap.atCap, freedGap: cap.freed, evoStatus, evoFactor,
+      termCountable: evoStatus === 'terminal' && !(e.shiny && canEvolve),
       variantFor: form => { if (form === undefined) return variants[0].form ?? variants[0]; for (const v of variants) if (v.form === form) return v; return variants[0]; },
     });
   }
@@ -1186,7 +1201,7 @@ function scoreTeam(team, profiles) {
   // 6. cap / evolution balance + team rules (max one mega)
   const atCap = picked.filter(x => x.prof.atCap).length;
   if (atCap > f.maxAtCap) parts.capEvo -= 25 * (atCap - f.maxAtCap);
-  const terminal = picked.filter(x => x.prof.evoStatus === 'terminal').length;
+  const terminal = picked.filter(x => x.prof.termCountable).length;
   if (terminal > f.maxTerminal) {
     // escalating member penalty: 3rd terminal −17, then −32, −49, −70 per extra
     // (softer than the type-dupe ladder, but high enough to beat BSR gaps)
@@ -1784,7 +1799,7 @@ function renderTeamCard(r, rank) {
   if (megaN > 1) warns.push(megaN + ' megas');
   const atCapN = r.score.picked.filter(p => p.prof.atCap).length;
   if (atCapN > state.settings.factors.maxAtCap) warns.push(atCapN + ' at cap');
-  const termN = r.score.picked.filter(p => p.prof.evoStatus === 'terminal').length;
+  const termN = r.score.picked.filter(p => p.prof.termCountable).length;
   if (termN > state.settings.factors.maxTerminal) warns.push(termN + ' fully evolved');
   if (warns.length) card.appendChild(el('div', 'warn-line', '⚠ ' + warns.join(' · ')));
   return card;
@@ -1817,7 +1832,7 @@ function addToBox(species, form, opts) {
     const existing = state.box.find(e => e.species === species && e.form && !isSeparateForm(FORM_BY_ID.get(e.form)));
     if (existing) { existing.form = null; save(); renderAll(); return; } // base is this individual
   }
-  const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], level: null, reachedCap: null, nature: null, ability: null, shiny: false };
+  const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], availBase: o.availBase !== false, level: null, reachedCap: null, nature: null, ability: null, shiny: false };
   if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
   if (o.nature) entry.nature = o.nature;
   if (o.ability) entry.ability = o.ability;
@@ -1866,15 +1881,21 @@ function entryEditorFields(body, entry, after) {
     f.appendChild(el('label', null, 'Forms'));
     const chipRow = el('div', 'chip-row');
     const availSet = new Set(Array.isArray(e.avail) ? e.avail : (e.form ? [e.form] : []));
+    // base and mega are independent ticks: both can be on, the builder scores both
+    // as separate candidates (they can never share a team).
+    const baseChip = el('span', 'chip' + (e.availBase !== false ? ' on' : ''), 'Base');
+    baseChip.onclick = () => {
+      e.availBase = e.availBase !== false ? false : true;
+      if (e.availBase !== false) e.form = null;
+      after(e);
+    };
+    chipRow.appendChild(baseChip);
     const mkChip = (fid, label) => {
-      const on = fid === null ? e.form == null || e.form === null : availSet.has(fid);
+      const on = availSet.has(fid);
       const c = el('span', 'chip' + (on ? ' on' : ''), label);
       c.onclick = () => {
-        if (fid === null) { if (e.form != null) { e.form = null; } }
-        else {
-          if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = [...availSet][0] || null; }
-          else { availSet.add(fid); e.form = fid; }
-        }
+        if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = (e.availBase !== false) ? null : [...availSet][0] || null; }
+        else { availSet.add(fid); e.form = fid; }
         e.avail = [...availSet];
         const formAbil = fid ? abilitiesOf(e, fid) : null;
         if (formAbil && e.ability && !formAbil.includes(e.ability)) e.ability = formAbil[0] || null;
@@ -1882,7 +1903,6 @@ function entryEditorFields(body, entry, after) {
       };
       return c;
     };
-    chipRow.appendChild(mkChip(null, 'Base form'));
     for (const fm of forms) chipRow.appendChild(mkChip(fm.id, fm.label));
     f.appendChild(chipRow);
     body.appendChild(f);
@@ -2201,20 +2221,19 @@ function renderPendingAdd() {
   if (forms.length) {
     const availSet = new Set(Array.isArray(e.avail) ? e.avail : []);
     const mkChip = (fid, label) => {
-      const on = fid === null ? e.form == null : availSet.has(fid);
+      const on = availSet.has(fid);
       const c = el('span', 'chip' + (on ? ' on' : ''), label);
       c.onclick = () => {
-        if (fid === null) { e.form = null; }
-        else {
-          if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = [...availSet][0] || null; }
-          else { availSet.add(fid); e.form = fid; }
-        }
+        if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = (e.availBase !== false) ? null : [...availSet][0] || null; }
+        else { availSet.add(fid); e.form = fid; }
         e.avail = [...availSet];
         upd();
       };
       return c;
     };
-    chipRow.appendChild(mkChip(null, 'Base'));
+    const baseChip = el('span', 'chip' + (e.availBase !== false ? ' on' : ''), 'Base');
+    baseChip.onclick = () => { e.availBase = e.availBase !== false ? false : true; if (e.availBase !== false) e.form = null; upd(); };
+    chipRow.appendChild(baseChip);
     for (const fm of forms) chipRow.appendChild(mkChip(fm.id, fm.label));
   }
   card.appendChild(chipRow);
@@ -2288,7 +2307,7 @@ function renderPendingAdd() {
       level: e.level, nature: e.nature, ability: e.ability,
       shiny: e.shiny, statsOverride: e.statsOverride,
       ivs: e.ivs, evs: e.evs, evoOverride: e.evoOverride,
-      avail: e.avail,
+      avail: e.avail, availBase: e.availBase !== false,
     });
     pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft(); pickerOpen = false; syncPickerList();
     const searchInp = document.getElementById('pickerSearch');
@@ -2306,7 +2325,7 @@ function freshDraft() {
   return {
     id: -1, species: p, form: pendingForm || null, avail: pendingForm ? [pendingForm] : [],
     level: null, reachedCap: null, nature: null, ability: null, shiny: false,
-    statsOverride: null, ivs: null, evs: null, evoOverride: null,
+    availBase: true, statsOverride: null, ivs: null, evs: null, evoOverride: null,
   };
 }
 let pendingDraft = freshDraft();
@@ -3078,7 +3097,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v7'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v9'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
