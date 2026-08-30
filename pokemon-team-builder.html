@@ -80,7 +80,7 @@ input:focus, select:focus, textarea:focus {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 6px 14px; align-content: start; overflow: visible;
+  gap: 6px 14px; align-content: start; align-items: start; overflow: visible;
 }
 .pane-add .pane-head { grid-column: 1 / -1; margin-bottom: 2px; }
 .pane-team { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; }
@@ -241,8 +241,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .picker-row .addf { color: var(--accent); font-size: 10.5px; border: 1px solid var(--ink2); border-radius: 10px 3px 10px 3px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
 .picker-count { font-size: 11px; color: var(--muted); padding: 0 16px 6px; font-family: var(--hand); }
 
-.pending-card { background: rgba(74,111,165,.07); border: 2px solid var(--accent); border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; padding: 8px 10px; margin-bottom: 8px; }
-  .pending-card.empty { background: transparent; border: 1px dashed var(--ink2); }
+.pending-card { margin: 2px 0 0; }
   .pending-card .field { margin-bottom: 6px; }
   .pending-card label { margin-bottom: 1px; }
   .pending-card select, .pending-card input { padding: 3px 6px; font-size: 12px; }
@@ -251,6 +250,8 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   .pending-card .abl-note, .pending-card .cap-note { font-size: 10px; margin-top: 2px; }
   .pending-card .chip { padding: 1px 7px; font-size: 11.5px; }
   .pending-card .btn-row { margin-top: 6px; }
+  .pending-card .chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pending-card .chip-row .chip { flex: 1 1 auto; text-align: center; white-space: nowrap; min-width: 0; padding: 3px 6px; }
 .pending-title { font-weight: 700; font-size: 13px; margin-bottom: 6px; font-family: var(--hand); }
 .pending-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
 .pend-field label { display: block; font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 2px; }
@@ -580,7 +581,7 @@ let state = {
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:55, capEvo:30 },
     teamCollapsed: false,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
-               maxAtCap:2, maxTerminal:2, termDup:[12,22,34,48], archetype:12, redundancy:18, fit:4, shiny:1.1, potential:3, methodSpread:1,
+               maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, potential:3, methodSpread:1,
                typeDup:[8,20,35,55], speciesDup:5 },
   },
   box: [], // { id, species, form, level, reachedCap, nature, ability }
@@ -605,6 +606,7 @@ function load() {
       s.settings = Object.assign({}, state.settings, s.settings || {});
       s.settings.weights = Object.assign({}, state.settings.weights, s.settings.weights || {});
       s.settings.factors = Object.assign({}, state.settings.factors, s.settings.factors || {});
+      if (JSON.stringify(s.settings.factors.termDup) === JSON.stringify([12, 22, 34, 48])) s.settings.factors.termDup = [17, 32, 49, 70];
       if (!Array.isArray(s.settings.capHistory) || !s.settings.capHistory.length) s.settings.capHistory = [s.settings.cap];
       s.box.forEach(migrateEntry);
       state = s;
@@ -1186,7 +1188,7 @@ function scoreTeam(team, profiles) {
   if (atCap > f.maxAtCap) parts.capEvo -= 25 * (atCap - f.maxAtCap);
   const terminal = picked.filter(x => x.prof.evoStatus === 'terminal').length;
   if (terminal > f.maxTerminal) {
-    // escalating member penalty: 3rd terminal −12, 4th −34 total, 5th −56, 6th −104…
+    // escalating member penalty: 3rd terminal −17, then −32, −49, −70 per extra
     // (softer than the type-dupe ladder, but high enough to beat BSR gaps)
     const extras = terminal - f.maxTerminal;
     const ladder = f.termDup || [12, 22, 34, 48];
@@ -3076,7 +3078,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v6'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v7'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
