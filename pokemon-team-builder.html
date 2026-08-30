@@ -546,6 +546,24 @@ function prettyAbility(name){ return ABILITY_LABEL[name.replace(/^H:/,'')] || (n
 //  LOOKUPS
 // ══════════════════════════════════════════════════════════════════
 const SPECIES_BY_ID = new Map((DEX_DATA.species || []).map(s => [s[0], { id:s[0], name:s[1], types:s[2], stats:s[3], abilities:s[4], evo:s[5] }]));
+// species id -> every species id in the same evolution line (undirected closure)
+const LINE_BY_SPECIES = (() => {
+  const adj = new Map();
+  const addEdge = (a, b) => { if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []); adj.get(a).push(b); adj.get(b).push(a); };
+  for (const s of DEX_DATA.species) {
+    const id = s[0], evo = s[5];
+    if (!evo) continue;
+    const lists = Array.isArray(evo) ? [evo] : Object.values(evo);
+    for (const arr of lists) for (const kid of (arr || [])) addEdge(id, kid);
+  }
+  const out = new Map();
+  for (const s of DEX_DATA.species) {
+    const id = s[0], seen = new Set(), stack = [id];
+    while (stack.length) { const x = stack.pop(); if (seen.has(x)) continue; seen.add(x); for (const y of (adj.get(x) || [])) if (!seen.has(y)) stack.push(y); }
+    out.set(id, seen);
+  }
+  return out;
+})();
 const FORM_BY_ID = new Map((DEX_DATA.forms || []).map(f => [f[0], { id:f[0], baseId:f[1], kind:f[2], variant:f[3], label:f[4], types:f[5], stats:f[6], abilities:f[7] }]));
 const FORMS_BY_BASE = new Map();
 for (const f of FORM_BY_ID.values()) {
@@ -581,7 +599,7 @@ let state = {
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:55, capEvo:30 },
     teamCollapsed: false,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
-               maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, potential:3, methodSpread:1,
+               maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
                typeDup:[8,20,35,55], speciesDup:5 },
   },
   box: [], // { id, species, form, level, reachedCap, nature, ability }
@@ -982,13 +1000,17 @@ function computeProfiles() {
     if (!variants.length) variants.push(buildVariant(e, BASE_FORM));
     const shinyMult = e.shiny ? (f.shiny || 1.1) : 1;
     const overallMult = abilityDef(e) && abilityDef(e).overall ? abilityDef(e).overall : 1;
+    // shiny line priority: when a same-species / same-evolution-line normal sibling
+    // is in the box, the shiny one takes precedence over it.
+    const lineIds = LINE_BY_SPECIES.get(e.species) || new Set([e.species]);
+    const lineMult = (e.shiny && box.some(o => o.id !== e.id && !o.shiny && lineIds.has(o.species))) ? (f.lineShiny || 1.4) : 1;
     const pot = finalEvoBst(e);
     const curBst = bstOfSpeciesId(e.form ? e.form : e.species);
     const potDelta = Math.max(0, pot - curBst) / 100;
     for (const v of variants) {
       v.potential = pot;
       v.methodCode = mf.code;
-      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult + (f.potential || 3) * potDelta) * cap.f * evoFactor * overallMult;
+      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult + (f.potential || 3) * potDelta) * cap.f * evoFactor * overallMult * lineMult;
       v.role = classifyRole(v);
     }
     const best = variants.reduce((a, v) => v.monScore > a.monScore ? v : a, variants[0]);
@@ -1002,14 +1024,13 @@ function computeProfiles() {
   return profiles;
 }
 
-// Team uniqueness = effective configuration: a party holds one slot per distinct
-// (Pokémon, chosen form) combo. Regional ("caught-as") forms are their own identity
-// (Kanto + Alolan Exeggutor can coexist). Two same-species individuals can coexist
-// when their CHOSEN variants differ (e.g. Charizard Mega X + Charizard base), but two
-// identical base-only copies cannot. The mega cap (≤1) is enforced separately.
+// Team uniqueness = same Pokémon, one slot: a species holds one slot per team and
+// the ticked forms (base, mega, appliances, …) are a CHOICE of which version to send
+// (Gyarados XOR Gyarados-Mega, never both). Regional ("caught-as") forms are their own
+// Pokémon (Kanto + Alolan Exeggutor can coexist). The mega cap (≤1) is enforced separately.
 function identKeyOf(entry, form) {
   if (entry.form && isSeparateForm(FORM_BY_ID.get(entry.form))) return 'F' + entry.form;
-  return 'S' + entry.species + ':' + (form || '');
+  return 'S' + entry.species;
 }
 function identKey(t) { return identKeyOf(t.e, t.form); }
 function identsIn(team) { return new Set(team.map(identKey)); }
@@ -1830,19 +1851,21 @@ function addToBox(species, form, opts) {
   // Regional/caught-as forms are SEPARATE monsters and never merge.
   if (fid) {
     if (!isSeparateForm(FORM_BY_ID.get(fid))) {
-      // same-individual forms merge into an existing base instead of duplicating
+      // same-individual forms merge into an existing entry instead of duplicating
       const existing = state.box.find(e => e.species === species && (e.form === null || e.form === fid));
-      if (existing && existing.form !== fid) {
-        existing.avail = existing.avail || [];
-        if (!existing.avail.includes(fid)) existing.avail.push(fid);
-        existing.form = fid;
+      if (existing) {
+        if (existing.form !== fid) {
+          existing.avail = existing.avail || [];
+          if (!existing.avail.includes(fid)) existing.avail.push(fid);
+          existing.form = fid;
+        }
         save(); renderAll();
         return;
       }
     }
     // regional / caught-as forms: fall through, add as their own Pokémon
   } else {
-    const existing = state.box.find(e => e.species === species && e.form && !isSeparateForm(FORM_BY_ID.get(e.form)));
+    const existing = state.box.find(e => e.species === species && (!e.form || !isSeparateForm(FORM_BY_ID.get(e.form))));
     if (existing) { existing.form = null; save(); renderAll(); return; } // base is this individual
   }
   const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], availBase: o.availBase !== false, pinned: false, level: null, reachedCap: null, nature: null, ability: null, shiny: false };
@@ -3110,7 +3133,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v13'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v15'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
