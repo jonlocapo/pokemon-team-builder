@@ -223,6 +223,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .picker-count { font-size: 11px; color: var(--muted); padding: 0 16px 6px; font-family: var(--hand); }
 
 .pending-card { background: rgba(74,111,165,.07); border: 2px solid var(--accent); border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; padding: 8px 10px; margin-bottom: 8px; }
+  .pending-card.empty { background: transparent; border: 1px dashed var(--ink2); }
   .pending-card .field { margin-bottom: 6px; }
   .pending-card label { margin-bottom: 1px; }
   .pending-card select, .pending-card input { padding: 3px 6px; font-size: 12px; }
@@ -2159,7 +2160,7 @@ function renderPicker() {
     for (const t of sp.types) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
     row.onmousedown = ev => { if (ev) ev.preventDefault(); clearTimeout(pickerBlurTimer); };
-    row.onclick = () => { pendingSpecies = sp.id; pendingForm = null; pendingDraft = freshDraft(); pickerOpen = false; syncPickerList(); renderPicker(); };
+    row.onclick = () => { pendingSpecies = sp.id; pendingForm = null; pendingDraft.species = sp.id; pendingDraft.form = null; pendingDraft.avail = []; pickerOpen = false; syncPickerList(); renderPicker(); };
     list.appendChild(row);
   }
   count.textContent = found + ' entries';
@@ -2170,8 +2171,26 @@ function renderPendingAdd() {
   const draft = pendingDraft;
   if (!draft.species || !SPECIES_BY_ID.get(draft.species)) {
     const ph = el('div', 'pending-card');
-    ph.appendChild(el('div', 'pending-title', 'Pick a Pokémon'));
-    ph.appendChild(el('div', 'hint', 'Level, nature, ability, form and shiny options appear here — ready before you add.'));
+    ph.className = 'pending-card empty';
+    ph.appendChild(el('div', 'pending-title', 'Search above, pick a Pokémon — this form fills in.'));
+    const fill = el('div');
+    const w = (label, control) => { const f = el('div', 'field'); f.appendChild(el('label', null, label)); f.appendChild(control); return f; };
+    fill.appendChild(w('Shiny', el('span', 'chip', '✨ Not shiny')));
+    const nSel = document.createElement('select');
+    const noneN = document.createElement('option');
+    noneN.value = ''; noneN.textContent = '— none —';
+    nSel.appendChild(noneN);
+    for (const n of NATURE_NAMES) { const o = document.createElement('option'); o.value = n; o.textContent = n[0].toUpperCase() + n.slice(1); nSel.appendChild(o); }
+    fill.appendChild(w('Nature', nSel));
+    const aSel = document.createElement('select');
+    const noneA = document.createElement('option');
+    noneA.value = ''; noneA.textContent = '—';
+    aSel.appendChild(noneA);
+    fill.appendChild(w('Ability', aSel));
+    const lInp = document.createElement('input');
+    lInp.type = 'number'; lInp.placeholder = 'Lv'; lInp.min = 1; lInp.max = 100;
+    fill.appendChild(w('Level', lInp));
+    ph.appendChild(fill);
     holder.appendChild(ph);
     return;
   }
