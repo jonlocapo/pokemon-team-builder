@@ -1850,7 +1850,10 @@ function addToBox(species, form, opts) {
   // when the base already exists ticks it instead of creating a duplicate entry.
   // Regional/caught-as forms are SEPARATE monsters and never merge.
   if (fid) {
-    if (!isSeparateForm(FORM_BY_ID.get(fid))) {
+    if (isSeparateForm(FORM_BY_ID.get(fid))) {
+      const existingS = state.box.find(e => e.species === species && e.form === fid);
+      if (existingS) { save(); renderAll(); return; }
+    } else {
       // same-individual forms merge into an existing entry instead of duplicating
       const existing = state.box.find(e => e.species === species && (e.form === null || e.form === fid));
       if (existing) {
@@ -1911,7 +1914,8 @@ let editEntryId = null;
 function entryEditorFields(body, entry, after) {
   const e = entry;
   if (!entry.species || !SPECIES_BY_ID.get(entry.species)) return;
-  const forms = tickableFormsOf(e.species);
+  const regionalNow = e.form && isSeparateForm(FORM_BY_ID.get(e.form));
+  const forms = regionalNow ? [] : tickableFormsOf(e.species);
   if (forms.length) {
     const f = el('div', 'field');
     f.appendChild(el('label', null, 'Forms'));
@@ -2235,7 +2239,17 @@ function renderPicker() {
     for (const t of sp.types) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
     row.onmousedown = ev => { if (ev) ev.preventDefault(); clearTimeout(pickerBlurTimer); };
-    row.onclick = () => { pendingSpecies = sp.id; pendingForm = null; pendingDraft.species = sp.id; pendingDraft.form = null; pendingDraft.avail = []; pickerOpen = false; syncPickerList(); renderPicker(); };
+    row.onclick = () => {
+      if (sp.sep) {
+        // regional / caught-as forms are their OWN Pokémon: species = base id, form = region
+        pendingSpecies = sp.baseId; pendingForm = sp.id;
+        pendingDraft.species = sp.baseId; pendingDraft.form = sp.id; pendingDraft.avail = [sp.id];
+      } else {
+        pendingSpecies = sp.id; pendingForm = null;
+        pendingDraft.species = sp.id; pendingDraft.form = null; pendingDraft.avail = [];
+      }
+      pickerOpen = false; syncPickerList(); renderPicker();
+    };
     list.appendChild(row);
   }
   count.textContent = found + ' entries';
@@ -2253,7 +2267,7 @@ function renderPendingAdd() {
   const sChip = el('span', 'chip' + (e.shiny ? ' on' : ''), '✨ Shiny');
   sChip.onclick = () => { e.shiny = !e.shiny; upd(); };
   chipRow.appendChild(sChip);
-  const forms = sp ? tickableFormsOf(sp.id) : [];
+  const forms = (sp && !(e.form && isSeparateForm(FORM_BY_ID.get(e.form)))) ? tickableFormsOf(sp.id) : [];
   if (forms.length) {
     const availSet = new Set(Array.isArray(e.avail) ? e.avail : []);
     const mkChip = (fid, label) => {
@@ -3133,7 +3147,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v15'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v16'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
