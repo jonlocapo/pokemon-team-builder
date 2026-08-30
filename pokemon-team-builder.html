@@ -40,16 +40,16 @@
   .menu button { text-align: left; }
 
   /* panes */
-  .main-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
-  @media (max-width: 1080px) { .main-grid { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 760px) { .main-grid { grid-template-columns: 1fr; } }
+  .main-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  .side-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
   .pane { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px 14px; min-width: 0; }
   .pane-head { font-size: 11px; text-transform: uppercase; letter-spacing: .11em; color: var(--muted); font-weight: 700; margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
   .pane-box { }
-  .pane-team { position: sticky; top: 10px; max-height: calc(100vh - 20px); display: flex; flex-direction: column; }
-  #teamList { overflow-y: auto; }
-  .pane-add { position: sticky; top: 10px; max-height: calc(100vh - 20px); display: flex; flex-direction: column; }
-  .pane-add .picker-list { overflow-y: auto; }
+  .pane-team { display: flex; flex-direction: column; }
+  #teamList { }
+  .pane-add { display: flex; flex-direction: column; }
+  .pane-add .picker-list { overflow-y: auto; max-height: 38vh; }
   .pane-box, .pane-add { min-width: 0; }
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
   .panel-title { font-size: 11px; text-transform: uppercase; letter-spacing: .11em; color: var(--muted); margin: 0 0 10px; font-weight: 700; }
@@ -253,7 +253,7 @@
             <span class="cap-display" id="levelTargetDisplay">25</span>
             <span class="hint">Target level (where the game is)</span>
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
-            <button onclick="raiseLevel()">Raise target +5</button>
+            <button onclick="raiseLevel()">Raise +5</button>
           </div>
           <div class="hint">Mons AHEAD of the target are carries (≤2, ×0.9); mons BEHIND it are catching up (up to ×1.2). Teams with a wide level spread are penalized — keep the party level-coherent.</div>
         </div>
@@ -290,20 +290,22 @@
     <div class="card-grid" id="boxGrid"></div>
   </section>
 
-  <section class="pane pane-team" id="teamsPanel">
-    <div class="pane-head" style="cursor:pointer;user-select:none" onclick="toggleTeamPanel()">
-      <span id="teamCaret">▾</span> Teams <span class="hint" id="searchMeta"></span>
-    </div>
-    <div id="teamList" class="pane-team-list"></div>
-  </section>
+  <div class="side-col">
+    <section class="pane pane-add">
+      <div class="pane-head">Add Pokémon</div>
+      <div id="pendingAdd"></div>
+      <input type="text" id="pickerSearch" placeholder="Search…" oninput="renderPicker()" autocomplete="off" spellcheck="false">
+      <div class="picker-count" id="pickerCount"></div>
+      <div class="picker-list pane-add-list" id="pickerList"></div>
+    </section>
 
-  <section class="pane pane-add">
-    <div class="pane-head">Add Pokémon</div>
-    <div id="pendingAdd"></div>
-    <input type="text" id="pickerSearch" placeholder="Search…" oninput="renderPicker()" autocomplete="off" spellcheck="false">
-    <div class="picker-count" id="pickerCount"></div>
-    <div class="picker-list pane-add-list" id="pickerList"></div>
-  </section>
+    <section class="pane pane-team" id="teamsPanel">
+      <div class="pane-head" style="cursor:pointer;user-select:none" onclick="toggleTeamPanel()">
+        <span id="teamCaret">▾</span> Teams <span class="hint" id="searchMeta"></span>
+      </div>
+      <div id="teamList" class="pane-team-list"></div>
+    </section>
+  </div>
 </div>
 
 <div class="overlay" id="editOverlay" style="display:none" onclick="if(event.target===this)closeModal()">
@@ -1346,9 +1348,14 @@ function setMode(m) {
   save(); renderAll();
 }
 function raiseLevel() {
-  const step = Math.max(1, parseInt(document.getElementById('levelTarget').value, 10) || 5);
+  const step = Math.max(1, state.settings.levelStep || 5);
   state.settings.levelTarget = Math.max(1, Math.min(100, (state.settings.levelTarget || 25) + step));
-  state.settings.levelStep = step;
+  save(); renderAll();
+}
+function setLevelTarget(v) {
+  const n = parseInt(v, 10);
+  state.settings.levelTarget = n >= 1 && n <= 100 ? n : (state.settings.levelTarget || 25);
+  state.settings.levelStep = 5;
   save(); renderAll();
 }
 function renderSettings() {
@@ -1362,6 +1369,9 @@ function renderSettings() {
   document.getElementById('levelBlock').style.display = lm ? '' : 'none';
   document.getElementById('levelTargetDisplay').textContent = s.levelTarget || 25;
   document.getElementById('levelTarget').value = s.levelTarget || 25;
+  const lvlInpS = document.getElementById('levelTarget');
+  lvlInpS.onchange = () => setLevelTarget(lvlInpS.value);
+  lvlInpS.onkeydown = ev => { if (ev.key === 'Enter') { lvlInpS.onchange(); lvlInpS.blur && lvlInpS.blur(); } };
   document.getElementById('capDisplay').textContent = s.cap;
   if (Array.isArray(s.capLadder) && s.capLadder.length) document.getElementById('capLadder').value = s.capLadder.join(', ');
   else document.getElementById('capLadder').value = '';
