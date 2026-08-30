@@ -41,16 +41,21 @@
   .menu button { text-align: left; }
 
   /* panes */
-  .main-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-  .side-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+  body { height: 100vh; overflow: hidden; }
+  .main-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; align-items: stretch; height: calc(100vh - 58px); }
+  .pane { overflow-y: auto; }
+  .pane-box, .pane-add, .pane-team { min-height: 0; }
+  #teamList { }
+  @media (max-width: 1050px) { .main-grid { grid-template-columns: 1fr; height: auto; overflow-y: auto; } body { height: auto; overflow-y: auto; } }
   .pane { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px 14px; min-width: 0; }
   .pane-head { font-size: 11px; text-transform: uppercase; letter-spacing: .11em; color: var(--muted); font-weight: 700; margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
   .pane-box { }
   .pane-team { display: flex; flex-direction: column; }
   #teamList { }
   .pane-add { display: flex; flex-direction: column; }
-  .pane-add .picker-list { overflow-y: auto; max-height: 38vh; }
+  .pane-add .picker-list { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+  .pane-add { display: flex; flex-direction: column; }
+  #pendingAdd { flex: none; }
   .pane-box, .pane-add { min-width: 0; }
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
   .panel-title { font-size: 11px; text-transform: uppercase; letter-spacing: .11em; color: var(--muted); margin: 0 0 10px; font-weight: 700; }
@@ -280,22 +285,20 @@
     <div class="card-grid" id="boxGrid"></div>
   </section>
 
-  <div class="side-col">
-    <section class="pane pane-add">
-      <div class="pane-head">Add Pokémon</div>
-      <div id="pendingAdd"></div>
-      <input type="text" id="pickerSearch" placeholder="Search…" oninput="renderPicker()" autocomplete="off" spellcheck="false">
-      <div class="picker-count" id="pickerCount"></div>
-      <div class="picker-list pane-add-list" id="pickerList"></div>
-    </section>
+  <section class="pane pane-add">
+    <div class="pane-head">Add Pokémon</div>
+    <div id="pendingAdd"></div>
+    <input type="text" id="pickerSearch" placeholder="Search…" oninput="renderPicker()" autocomplete="off" spellcheck="false" style="width:100%;margin:0 0 6px">
+    <div class="picker-count" id="pickerCount"></div>
+    <div class="picker-list pane-add-list" id="pickerList"></div>
+  </section>
 
-    <section class="pane pane-team" id="teamsPanel">
+  <section class="pane pane-team" id="teamsPanel">
       <div class="pane-head" style="cursor:pointer;user-select:none" onclick="toggleTeamPanel()">
         <span id="teamCaret">▾</span> Teams <span class="hint" id="searchMeta"></span>
       </div>
       <div id="teamList" class="pane-team-list"></div>
     </section>
-  </div>
 </div>
 
 <div class="overlay" id="editOverlay" style="display:none" onclick="if(event.target===this)closeModal()">
@@ -1720,6 +1723,7 @@ function addToBox(species, form, opts) {
   const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], level: null, reachedCap: null, nature: null, ability: null, shiny: false };
   if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
   if (o.nature) entry.nature = o.nature;
+  if (o.ability) entry.ability = o.ability;
   if (o.shiny) entry.shiny = true;
   state.box.push(entry);
   save(); renderAll();
@@ -2126,6 +2130,23 @@ function renderPendingAdd() {
   nWrap.appendChild(el('label', null, 'Nature'));
   nWrap.appendChild(nSel);
   row1.appendChild(nWrap);
+  // ability (from the species' real abilities + none)
+  const aSel = document.createElement('select');
+  const noneA = document.createElement('option');
+  noneA.value = ''; noneA.textContent = '—';
+  aSel.appendChild(noneA);
+  const abils = abilitiesOf({ species: sp.id, form: pendingForm || null });
+  for (const a of abils) {
+    const opt = document.createElement('option');
+    opt.value = a; opt.textContent = prettyAbility(a);
+    aSel.appendChild(opt);
+  }
+  aSel.value = pendingAbility || '';
+  aSel.onchange = () => { pendingAbility = aSel.value || null; };
+  const aWrap = el('div', 'pend-field');
+  aWrap.appendChild(el('label', null, 'Ability'));
+  aWrap.appendChild(aSel);
+  row1.appendChild(aWrap);
   // shiny chip
   const sChip = el('span', 'chip' + (pendingShiny ? ' on' : ''), pendingShiny ? '✨ Shiny' : '✨');
   sChip.onclick = () => { pendingShiny = !pendingShiny; renderPicker(); };
@@ -2137,14 +2158,16 @@ function renderPendingAdd() {
   const addBtn = el('button', '', 'Add to box');
   addBtn.onclick = () => {
     addToBox(pendingSpecies || FORM_BY_ID.get(pendingForm).baseId, pendingForm,
-      { level: pendingLevel, nature: pendingNature, shiny: pendingShiny });
-    pendingSpecies = null; pendingForm = null; pendingLevel = null; pendingNature = null; pendingShiny = false;
+      { level: pendingLevel, nature: pendingNature, shiny: pendingShiny, ability: pendingAbility });
+    pendingSpecies = null; pendingForm = null; pendingLevel = null; pendingNature = null; pendingAbility = null; pendingShiny = false;
+    const searchInp = document.getElementById('pickerSearch');
+    if (searchInp) searchInp.value = '';
     renderPicker();
   };
   card.appendChild(addBtn);
   holder.appendChild(card);
 }
-let pendingLevel = null, pendingNature = null, pendingShiny = false;
+let pendingLevel = null, pendingNature = null, pendingAbility = null, pendingShiny = false;
 
 // ══════════════════════════════════════════════════════════════════
 //  UI: misc actions
