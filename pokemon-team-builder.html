@@ -75,25 +75,44 @@ input:focus, select:focus, textarea:focus {
 }
 .pane { overflow-y: auto; padding: 10px 16px 18px; min-width: 0; min-height: 0; }
 .pane-box { grid-column: 1; grid-row: 1 / span 2; border-right: 3px solid var(--ink); padding-right: 18px; }
-.pane-add { grid-column: 2; grid-row: 1; border-bottom: 3px solid var(--ink); display: flex; flex-direction: column; }
+.pane-add {
+  grid-column: 2; grid-row: 1; border-bottom: 3px solid var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px 14px; align-content: start; overflow: visible;
+}
+.pane-add .pane-head { grid-column: 1 / -1; margin-bottom: 2px; }
 .pane-team { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; }
 .pane-head { font-family: var(--hand); font-size: 16px; letter-spacing: .04em; color: var(--ink); font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
 .pane-head::after { content: '~~~~~~~~'; font-size: 10px; color: var(--muted); margin-left: 8px; letter-spacing: 1px; }
-  .picker-search-wrap { position: relative; margin-bottom: 8px; }
+  .picker-search-wrap { position: relative; min-width: 0; }
   .picker-search-wrap > input { width: 100%; }
-  .picker-wrap { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 90; background: var(--paper2); border: 2px solid var(--ink); border-radius: 0 8px 8px 8px; box-shadow: 3px 3px 0 rgba(51,48,42,.18); max-height: 46vh; display: flex; flex-direction: column; }
+  .picker-wrap { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 120; background: var(--paper2); border: 2px solid var(--ink); border-radius: 0 8px 8px 8px; box-shadow: 3px 3px 0 rgba(51,48,42,.18); max-height: 46vh; display: flex; flex-direction: column; }
   .picker-wrap .picker-list { overflow-y: auto; }
   .picker-wrap .picker-count { padding: 4px 10px; }
-  .pane-add .picker-list { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
-  .pending-card { margin-top: 4px; }
-#pendingAdd { flex: none; }
+  .pending-card { margin-top: 2px; }
+#pendingAdd { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.mini-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; }
+.mini-row .field { margin-bottom: 0; min-width: 0; }
+.pending-card .mini-row select { width: 100%; }
+.mini-stats { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; }
+.mini-stats > label { flex: none; padding-bottom: 4px; }
+.mini-stats .stat-preview { flex: 1; min-width: 0; margin: 0; gap: 3px; }
+#pendingAdd input, #pendingAdd select { padding: 3px 6px; font-size: 12.5px; }
+@media (max-height: 660px) {
+  .pane-add { gap: 3px 10px; }
+  .pending-card .chip { padding: 0 7px; font-size: 11px; }
+  #pendingAdd input, #pendingAdd select { padding: 2px 4px; font-size: 11.5px; }
+  .pending-card .stat-preview .sp-stat { padding: 1px 2px; }
+}
 #teamList { overflow-y: auto; min-height: 0; }
 
 @media (max-width: 1050px) {
   .main-grid { grid-template-columns: 1fr; grid-template-rows: none; height: auto; }
   body { height: auto; overflow-y: auto; }
   .pane-box { grid-column: auto; grid-row: auto; border-right: none; }
-  .pane-add { grid-column: auto; grid-row: auto; border: none; }
+  .pane-add { grid-column: auto; grid-row: auto; border: none; grid-template-columns: 1fr; grid-template-rows: none; }
   .pane-team {
     grid-column: auto; grid-row: auto;
     position: sticky; bottom: 0; z-index: 60; max-height: 55vh;
@@ -1554,7 +1573,7 @@ function renderBox() {
   const grid = document.getElementById('boxGrid');
   grid.innerHTML = '';
   if (!list.length) {
-    grid.appendChild(el('div', 'empty', state.box.length ? 'No Pokémon match this filter.' : 'Box is empty — add the Pokémon you have caught.'));
+    grid.appendChild(el('div', 'empty', state.box.length ? 'No Pokémon match this filter.' : 'Box is empty'));
     return;
   }
   for (const e of list) grid.appendChild(renderMonCard(e, profiles.get(e.id)));
@@ -1666,12 +1685,12 @@ function renderTeams() {
   const list = document.getElementById('teamList');
   list.innerHTML = '';
   if (!results.length) {
-    list.appendChild(el('div', 'empty', 'Add Pokémon to your box first.'));
+    list.appendChild(el('div', 'empty', 'Box is empty'));
     return;
   }
-  document.getElementById('searchMeta').textContent = state.box.length > 6 ? ' · searched in ' + dt + 'ms' : '';
+  document.getElementById('searchMeta').textContent = '';
   if (collapsed) {
-    list.appendChild(el('div', 'hint', '★ Best ' + results[0].score.total.toFixed(1) + ' — click Teams to expand.'));
+    list.appendChild(el('div', 'hint', '★ Best ' + results[0].score.total.toFixed(1) ));
     return;
   }
   results.forEach((r, i) => list.appendChild(renderTeamCard(r, i)));
@@ -1746,7 +1765,7 @@ function renderTeamCard(r, rank) {
     cell.appendChild(document.createTextNode(imm[i] + '↑ ' + res[i] + '↓ ' + weak[i] + '✕'));
     comp.appendChild(cell);
   }
-  card.appendChild(el('div', 'comp-legend', 'Type compendium — immune / resist / weak counts across the team'));
+  card.appendChild(el('div', 'comp-legend', 'Compendium'));
   card.appendChild(comp);
   const covTypes = [];
   for (let i = 0; i < 18; i++) {
@@ -1754,17 +1773,17 @@ function renderTeamCard(r, rank) {
     for (const p of r.score.picked) if (p.v.offBestArr[i] > best) best = p.v.offBestArr[i];
     if (best >= 2) covTypes.push(ALL_TYPES[i]);
   }
-  card.appendChild(el('div', 'team-details', 'STAB hits super-effectively: ' + (covTypes.length ? covTypes.join(', ') : '—')));
+  card.appendChild(el('div', 'team-details', 'Coverage: ' + (covTypes.length ? covTypes.join(', ') : '—')));
   const warns = [];
   const typeCount = {};
   for (const p of r.score.picked) for (const t of p.v.types) typeCount[t] = (typeCount[t] || 0) + 1;
   for (const [t, c] of Object.entries(typeCount)) if (c >= 2) warns.push(c + '× ' + t);
   const megaN = r.score.picked.filter(p => p.v.isMega).length;
-  if (megaN > 1) warns.push(megaN + ' megas (max 1 allowed)');
+  if (megaN > 1) warns.push(megaN + ' megas');
   const atCapN = r.score.picked.filter(p => p.prof.atCap).length;
-  if (atCapN > state.settings.factors.maxAtCap) warns.push(atCapN + ' at-cap members (no XP gain)');
+  if (atCapN > state.settings.factors.maxAtCap) warns.push(atCapN + ' at cap');
   const termN = r.score.picked.filter(p => p.prof.evoStatus === 'terminal').length;
-  if (termN > state.settings.factors.maxTerminal) warns.push(termN + ' fully-evolved (no evolution progress)');
+  if (termN > state.settings.factors.maxTerminal) warns.push(termN + ' fully evolved');
   if (warns.length) card.appendChild(el('div', 'warn-line', '⚠ ' + warns.join(' · ')));
   return card;
 }
@@ -1842,7 +1861,7 @@ function entryEditorFields(body, entry, after) {
   const forms = tickableFormsOf(e.species);
   if (forms.length) {
     const f = el('div', 'field');
-    f.appendChild(el('label', null, 'Other forms (tick what this individual can actually become — stone/item/battle access. The builder tests the mon in EVERY ticked form and picks the best fit, max one mega per team)'));
+    f.appendChild(el('label', null, 'Forms'));
     const chipRow = el('div', 'chip-row');
     const availSet = new Set(Array.isArray(e.avail) ? e.avail : (e.form ? [e.form] : []));
     const mkChip = (fid, label) => {
@@ -1864,7 +1883,6 @@ function entryEditorFields(body, entry, after) {
     chipRow.appendChild(mkChip(null, 'Base form'));
     for (const fm of forms) chipRow.appendChild(mkChip(fm.id, fm.label));
     f.appendChild(chipRow);
-    if (e.form == null && availSet.size) f.appendChild(el('div', 'hint', 'Selected form: ' + (FORM_BY_ID.get([...availSet][0]) ? FORM_BY_ID.get([...availSet][0]).label : '')));
     body.appendChild(f);
   }
   const sf = el('div', 'field');
@@ -1872,7 +1890,6 @@ function entryEditorFields(body, entry, after) {
   const sChip = el('span', 'chip' + (e.shiny ? ' on' : ''), e.shiny ? '✨ Shiny' : '✨ Not shiny');
   sChip.onclick = () => { e.shiny = !e.shiny; after(e); };
   sf.appendChild(sChip);
-  sf.appendChild(el('div', 'hint', 'Shinies get a priority bonus (cosmetic preference).'));
   body.appendChild(sf);
   const nf = el('div', 'field');
   nf.appendChild(el('label', null, 'Nature'));
@@ -1961,13 +1978,13 @@ function entryEditorFields(body, entry, after) {
       if (def.wonderGuard) bits.push('only super-effective hits land (chart)');
       if (def.overall) bits.push('overall ×' + def.overall);
       if (def.setsWeather) bits.push('sets ' + def.setsWeather + ' (activates weather effects while building)');
-      note.innerHTML = '<b>' + (bits.length ? bits.join(' · ') : 'rated neutral') + '</b> — applies to effective stats &amp; team score';
-    } else note.textContent = 'Not in the multiplier table — rated neutral (1.0).';
-  } else note.textContent = 'No ability: rated with base stats only.';
+      note.innerHTML = '<b>' + (bits.length ? bits.join(' · ') : 'rated neutral') + '</b>';
+    } else { note.textContent = ''; }
+  } else { note.textContent = ''; }
   af.appendChild(note);
   body.appendChild(af);
   const lf = el('div', 'field');
-  lf.appendChild(el('label', null, 'Level ' + (state.settings.mode === 'level' ? '(drives Level mode)' : '(cosmetic in Cap mode)')));
+  lf.appendChild(el('label', null, 'Level'));
   const lvlInp = document.createElement('input');
   lvlInp.type = 'number'; lvlInp.min = 1; lvlInp.max = 100; lvlInp.value = e.level || '';
   lvlInp.onchange = () => {
@@ -1978,7 +1995,7 @@ function entryEditorFields(body, entry, after) {
   lf.appendChild(lvlInp);
   body.appendChild(lf);
   const sof = el('div', 'field');
-  sof.appendChild(el('label', null, 'Base stats override (old-gen edits — Gen 1 special split, pre-nerf stats, …)'));
+  sof.appendChild(el('label', null, 'Stats'));
   const statRow = el('div', 'stat-preview');
   const stLbl = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
   const curOv = (e.statsOverride || statsOf(e)).slice();
@@ -2075,7 +2092,7 @@ function openEdit(id, branches) {
     }).join(' / '));
     evoBtn.onclick = () => { closeModal(); evolveEntry(e.id); };
     ef.appendChild(evoBtn);
-    const evoLbl = el('label', null, 'Evolution targets (old-gen override — names or dex ids, comma-separated)');
+    const evoLbl = el('label', null, 'Evolution targets');
     evoLbl.style.marginTop = '8px';
     ef.appendChild(evoLbl);
     const evoInp = document.createElement('input');
@@ -2168,55 +2185,108 @@ function renderPicker() {
 function renderPendingAdd() {
   const holder = document.getElementById('pendingAdd');
   holder.innerHTML = '';
-  const draft = pendingDraft;
-  if (!draft.species || !SPECIES_BY_ID.get(draft.species)) {
-    const ph = el('div', 'pending-card');
-    ph.className = 'pending-card empty';
-    ph.appendChild(el('div', 'pending-title', 'Search above, pick a Pokémon — this form fills in.'));
-    const fill = el('div');
-    const w = (label, control) => { const f = el('div', 'field'); f.appendChild(el('label', null, label)); f.appendChild(control); return f; };
-    fill.appendChild(w('Shiny', el('span', 'chip', '✨ Not shiny')));
-    const nSel = document.createElement('select');
-    const noneN = document.createElement('option');
-    noneN.value = ''; noneN.textContent = '— none —';
-    nSel.appendChild(noneN);
-    for (const n of NATURE_NAMES) { const o = document.createElement('option'); o.value = n; o.textContent = n[0].toUpperCase() + n.slice(1); nSel.appendChild(o); }
-    fill.appendChild(w('Nature', nSel));
-    const aSel = document.createElement('select');
-    const noneA = document.createElement('option');
-    noneA.value = ''; noneA.textContent = '—';
-    aSel.appendChild(noneA);
-    fill.appendChild(w('Ability', aSel));
-    const lInp = document.createElement('input');
-    lInp.type = 'number'; lInp.placeholder = 'Lv'; lInp.min = 1; lInp.max = 100;
-    fill.appendChild(w('Level', lInp));
-    ph.appendChild(fill);
-    holder.appendChild(ph);
-    return;
+  const e = pendingDraft;
+  const sp = (e.species && SPECIES_BY_ID.get(e.species)) || null;
+  const card = el('div', 'pending-card' + (sp ? '' : ' empty'));
+  const upd = renderPendingAdd;
+  const w = (label, control) => { const f = el('div', 'field'); f.appendChild(el('label', null, label)); f.appendChild(control); return f; };
+  // chips row — shiny + the forms this individual can become
+  const chipRow = el('div', 'chip-row');
+  const sChip = el('span', 'chip' + (e.shiny ? ' on' : ''), '✨ Shiny');
+  sChip.onclick = () => { e.shiny = !e.shiny; upd(); };
+  chipRow.appendChild(sChip);
+  const forms = sp ? tickableFormsOf(sp.id) : [];
+  if (forms.length) {
+    const availSet = new Set(Array.isArray(e.avail) ? e.avail : []);
+    const mkChip = (fid, label) => {
+      const on = fid === null ? e.form == null : availSet.has(fid);
+      const c = el('span', 'chip' + (on ? ' on' : ''), label);
+      c.onclick = () => {
+        if (fid === null) { e.form = null; }
+        else {
+          if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = [...availSet][0] || null; }
+          else { availSet.add(fid); e.form = fid; }
+        }
+        e.avail = [...availSet];
+        upd();
+      };
+      return c;
+    };
+    chipRow.appendChild(mkChip(null, 'Base'));
+    for (const fm of forms) chipRow.appendChild(mkChip(fm.id, fm.label));
   }
-  const card = el('div', 'pending-card');
-  const title = el('div', 'pending-title', '');
-  card.appendChild(title);
-  const fields = el('div');
-  card.appendChild(fields);
-  const syncTitle = () => {
-    const f = draft.form ? FORM_BY_ID.get(draft.form) : null;
-    title.textContent = f ? f.label : SPECIES_BY_ID.get(draft.species).name;
+  card.appendChild(chipRow);
+  // row — Level | Nature | Ability
+  const lna = el('div', 'mini-row');
+  const lInp = document.createElement('input');
+  lInp.type = 'number'; lInp.min = 1; lInp.max = 100; lInp.value = e.level || ''; lInp.placeholder = '—';
+  lInp.onchange = () => { const v = parseInt(lInp.value, 10); e.level = v >= 1 && v <= 100 ? v : null; upd(); };
+  lna.appendChild(w('Level', lInp));
+  const nSel = document.createElement('select');
+  const noneN = document.createElement('option');
+  noneN.value = ''; noneN.textContent = '— none —';
+  nSel.appendChild(noneN);
+  for (const n of NATURE_NAMES) {
+    const o = document.createElement('option');
+    o.value = n; o.textContent = n[0].toUpperCase() + n.slice(1);
+    nSel.appendChild(o);
+  }
+  nSel.value = e.nature || '';
+  nSel.onchange = () => { e.nature = nSel.value || null; upd(); };
+  lna.appendChild(w('Nature', nSel));
+  const aSel = document.createElement('select');
+  const noneA = document.createElement('option');
+  noneA.value = ''; noneA.textContent = '—';
+  aSel.appendChild(noneA);
+  const addGroup = (label, arr) => {
+    if (!arr.length) return;
+    const g = document.createElement('optgroup'); g.label = label;
+    for (const a of arr) { const o = document.createElement('option'); o.value = a; o.textContent = prettyAbility(a) + abilityNote(a); g.appendChild(o); }
+    aSel.appendChild(g);
   };
-  syncTitle();
-  entryEditorFields(fields, draft, () => syncTitle());
+  addGroup('Regular', sp ? abilitiesOf(e).filter(a => !a.startsWith('H:')) : []);
+  addGroup('Hidden', sp ? abilitiesOf(e).filter(a => a.startsWith('H:')) : []);
+  addGroup('Custom', Object.keys(ABILITY_DEFS));
+  aSel.value = e.ability || '';
+  aSel.onchange = () => { e.ability = aSel.value || null; upd(); };
+  lna.appendChild(w('Ability', aSel));
+  card.appendChild(lna);
+  // row — stats override (6 mini inputs)
+  const stRow = el('div', 'mini-stats');
+  stRow.appendChild(el('label', null, 'Stats'));
+  const stGrid = el('div', 'stat-preview');
+  const stLbl = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
+  const base = sp ? (e.statsOverride || statsOf(e)).slice() : [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 6; i++) {
+    const cell = el('div', 'sp-stat');
+    cell.appendChild(el('span', null, stLbl[i]));
+    const inp = document.createElement('input');
+    inp.type = 'number'; inp.min = 1; inp.max = 255;
+    if (sp) {
+      inp.value = base[i];
+      const fi = i;
+      inp.onchange = () => {
+        const v = Math.max(1, Math.min(255, parseInt(inp.value, 10) || 1));
+        const ov = (e.statsOverride || statsOf(e)).slice();
+        ov[fi] = v; e.statsOverride = ov; upd();
+      };
+    } else { inp.disabled = true; inp.placeholder = '—'; }
+    cell.appendChild(inp);
+    stGrid.appendChild(cell);
+  }
+  stRow.appendChild(stGrid);
+  card.appendChild(stRow);
+  // footer — add / reset
   const acts = el('div', 'btn-row');
-  acts.style.marginTop = '8px';
   const addBtn = el('button', '', 'Add to box');
-  addBtn.disabled = !draft.species;
+  addBtn.disabled = !sp;
   addBtn.onclick = () => {
-    if (!draft.species) return;
-    const f = draft.form || null;
-    addToBox(draft.species, f, {
-      level: draft.level, nature: draft.nature, ability: draft.ability,
-      shiny: draft.shiny, statsOverride: draft.statsOverride,
-      ivs: draft.ivs, evs: draft.evs, evoOverride: draft.evoOverride,
-      avail: draft.avail,
+    if (!sp) return;
+    addToBox(sp.id, e.form || null, {
+      level: e.level, nature: e.nature, ability: e.ability,
+      shiny: e.shiny, statsOverride: e.statsOverride,
+      ivs: e.ivs, evs: e.evs, evoOverride: e.evoOverride,
+      avail: e.avail,
     });
     pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft(); pickerOpen = false; syncPickerList();
     const searchInp = document.getElementById('pickerSearch');
@@ -2807,7 +2877,7 @@ function openSavImport() {
     reader.readAsArrayBuffer(file.files[0]);
   };
   body.appendChild(drop);
-  body.appendChild(el('div', 'hint', 'Detects Gen 1 (R/B/Y), Gen 3 vanilla (RSE/FRLG/Emerald), rh-hideout/pokeemerald-expansion hacks (1.x bitfield/checksum) and HnS-fork hacks with sector saves (Soulgold: dual rotating slots, plaintext box records, hasSpecies-validated). Hacks with fully custom species tables may need the species.h loader or manual fixing.'));
+  body.appendChild(el('div', 'hint', 'Gen 1, Gen 3 vanilla, RHH/expanded hacks, HnS sector saves.'));
   // species.h loader
   const hRow = el('div', 'btn-row');
   hRow.style.marginTop = '8px';
@@ -2876,7 +2946,7 @@ function renderSavPreview() {
   }
   body.appendChild(modeRow);
   body.appendChild(el('div', null, 'Found ' + uniq.length + ' unique Pokémon (' + savMons.length + ' records, ' + savFormat + ').'));
-  body.appendChild(el('div', 'hint', 'Levels and natures are read from the save. Cap marks are suggested from the current cap ladder — mons at/above cap ' + state.settings.cap + ' are marked at-cap. Unknown species (marked ?) can be fixed below.'));
+  body.appendChild(el('div', 'hint', 'Levels & natures from the save; at-cap suggested from the ladder; unknown species marked ?.'));
   const tbl = el('table', 'import-result');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
@@ -3006,7 +3076,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v5'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v6'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
