@@ -832,14 +832,14 @@ function defensiveTypeScore(entry, form) {
 // are carries (deprioritized, capped at maxAtCap per team); mons BEHIND are catching up
 // and get a priority boost for their XP need (mirror of the freed-boost philosophy).
 function levelFactorOf(entry) {
-  // readiness model: unset level = unknown (neutral); AT the target = ready bonus;
-  // ahead of the target = carry penalty; behind = slightly under neutral.
+  // training model: mons BELOW the target still have training ahead — worth more.
+  // AT the target they are done (no progress left): worth less, and they count as
+  // at-cap for the team rule. Ahead (over-leveled) is worth least.
   const T = state.settings.levelTarget || 1;
   const lvl = entry.level == null ? null : entry.level;
   if (lvl == null) return { f: 1.0, atCap: false, freed: 0 };
-  if (lvl > T) return { f: 0.9, atCap: true, freed: 0 };
-  if (lvl === T) return { f: 1.1, atCap: false, freed: 0 };
-  return { f: Math.max(0.88, 1 - 0.008 * (T - lvl)), atCap: false, freed: 0 };
+  if (lvl < T) return { f: Math.min(1.2, 1 + 0.2 * ((T - lvl) / 10)), atCap: false, freed: 0 };
+  return { f: lvl === T ? 0.95 : 0.9, atCap: true, freed: 0 };
 }
 function capFactorOf(entry) {
   const c = entry.reachedCap;
@@ -3097,7 +3097,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v9'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v10'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
