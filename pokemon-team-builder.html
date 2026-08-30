@@ -1703,6 +1703,20 @@ function partsBad(k, r) { return r.score.parts[k] < 0; }
 function addToBox(species, form, opts) {
   const fid = form || null;
   const o = opts || {};
+  // one monster, mega or not: adding a mega form when the base already exists ticks it
+  if (fid) {
+    const existing = state.box.find(e => e.species === species && (e.form === null || e.form === fid));
+    if (existing && existing.form !== fid) {
+      existing.avail = existing.avail || [];
+      if (!existing.avail.includes(fid)) existing.avail.push(fid);
+      existing.form = fid;
+      save(); renderAll();
+      return;
+    }
+  } else {
+    const existing = state.box.find(e => e.species === species && e.form && isMegaFormId(e.form));
+    if (existing) return; // base already covered by this individual
+  }
   const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], level: null, reachedCap: null, nature: null, ability: null, shiny: false };
   if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
   if (o.nature) entry.nature = o.nature;
@@ -2387,7 +2401,7 @@ function levelFromExp(exp, rate) {
 // (verified against github.com/Eemeliri/soulgold include/constants/species.h).
 const HACK_ADDITIONS = {
   'soulgold': [[1573, 157], [1574, 730], [1575, 908], [1576, 282, 10051], [1577, 483]],
-};
+'soulgold-extras': [[906,3,10033],[907,6,10034],[908,6,10035],[909,9,10036],[910,15,10090],[911,18,10073],[912,65,10037],[913,80,10071],[914,94,10038],[915,115,10039],[916,127,10040],[917,130,10041],[918,142,10042],[919,150,10043],[920,150,10044],[921,181,10045],[922,208,10072],[923,212,10046],[924,214,10047],[925,229,10048],[926,248,10049],[927,254,10065],[928,257,10050],[929,260,10064],[930,282,10051],[931,302,10066],[932,303,10052],[933,306,10053],[934,308,10054],[935,310,10055],[936,319,10070],[937,323,10087],[938,334,10067],[939,354,10056],[940,359,10057],[941,362,10074],[942,373,10089],[943,376,10076],[944,380,10062],[945,381,10063],[946,428,10088],[947,445,10058],[948,448,10059],[949,460,10060],[950,475,10068],[951,531,10069],[952,719,10075],[953,384,10079]],};
 function speciesResolver(mode) {
   if (mode === 'vanilla') return { resolve: nat3, formOf: () => null, nameOf: () => null };
   const e = DEX_DATA.expansion || {};
@@ -2571,6 +2585,7 @@ function scanSoulgold(buf) {
     if (!raw) continue;
     const nat = resolver.resolve(raw);
     if (!nat || nat > 1025) continue;
+    const form = resolver.formOf(raw);
     const exp = u32(storage, off + 0x24) & 0xFFFFFF;
     const rate = rates[nat] || 'medium';
     const level = levelFromExp(exp, rate);
@@ -2580,10 +2595,19 @@ function scanSoulgold(buf) {
     const ivWord = u32(storage, off + 0x28);
     const ivs = [ivWord & 31, (ivWord >> 5) & 31, (ivWord >> 10) & 31, (ivWord >> 20) & 31, (ivWord >> 25) & 31, (ivWord >> 15) & 31];
     const evs = [storage[off + 0x18], storage[off + 0x19], storage[off + 0x1A], storage[off + 0x1C], storage[off + 0x1D], storage[off + 0x1B]];
-    const m = { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form: null, shiny, ivs, evs };
+    const m = { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form, shiny, ivs, evs };
+    // merge: a mega-form slot and the base form of the same individual are ONE mon —
+    // the mega becomes an available tick on the kept entry
     const key = m.nat + '|' + m.level + '|' + (m.nature || '') + (m.shiny ? '|s' : '');
     if (boxKeys.has(key)) continue;
     boxKeys.add(key);
+    const existing = out.find(x => x.nat === m.nat && x.form === null && m.form);
+    if (existing && m.form) {
+      if (!existing.avail) existing.avail = [];
+      existing.avail.push(m.form);
+      existing.level = Math.max(existing.level, m.level);
+      continue;
+    }
     out.push(m);
   }
   return out;
@@ -2809,7 +2833,8 @@ function renderSavPreview() {
       const dup = state.box.some(b => b.species === m.nat && b.level === m.level && b.form === (m.form || null));
       if (dup) { skipped++; continue; }
       const fid2 = m.form && FORM_BY_ID.has(m.form) ? m.form : null;
-      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: fid2 ? [fid2] : [], level: m.level, reachedCap: rc, nature: m.nature, ability: null, shiny: !!m.shiny, ivs: m.ivs || null, evs: m.evs || null });
+      const availM = fid2 ? [fid2] : (m.avail || []);
+      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: null, shiny: !!m.shiny, ivs: m.ivs || null, evs: m.evs || null });
       added++;
     }
     save(); renderAll(); closeModal();
