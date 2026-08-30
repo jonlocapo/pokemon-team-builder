@@ -79,7 +79,13 @@ input:focus, select:focus, textarea:focus {
 .pane-team { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; }
 .pane-head { font-family: var(--hand); font-size: 16px; letter-spacing: .04em; color: var(--ink); font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
 .pane-head::after { content: '~~~~~~~~'; font-size: 10px; color: var(--muted); margin-left: 8px; letter-spacing: 1px; }
-.pane-add .picker-list { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+  .picker-search-wrap { position: relative; margin-bottom: 8px; }
+  .picker-search-wrap > input { width: 100%; }
+  .picker-wrap { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 90; background: var(--paper2); border: 2px solid var(--ink); border-radius: 0 8px 8px 8px; box-shadow: 3px 3px 0 rgba(51,48,42,.18); max-height: 46vh; display: flex; flex-direction: column; }
+  .picker-wrap .picker-list { overflow-y: auto; }
+  .picker-wrap .picker-count { padding: 4px 10px; }
+  .pane-add .picker-list { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+  .pending-card { margin-top: 4px; }
 #pendingAdd { flex: none; }
 #teamList { overflow-y: auto; min-height: 0; }
 
@@ -332,13 +338,14 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 
   <section class="pane pane-add">
     <div class="pane-head">Add Pokémon</div>
-    <div id="pendingAdd"></div>
-    <button class="sec sm" id="pickerToggle" onclick="togglePickerList()">⌕ Search species… ▾</button>
-    <input type="text" id="pickerSearch" placeholder="Type to filter…" oninput="renderPicker()" onfocus="openPickerList()" autocomplete="off" spellcheck="false" style="width:100%;margin:0 0 6px;display:none">
-    <div class="picker-wrap" id="pickerWrap" style="display:none">
-      <div class="picker-count" id="pickerCount"></div>
-      <div class="picker-list pane-add-list" id="pickerList"></div>
+    <div class="picker-search-wrap">
+      <input type="text" id="pickerSearch" placeholder="Search species…" oninput="openPickerList(); renderPicker()" onfocus="openPickerList()" onblur="closePickerListDeferred()" autocomplete="off" spellcheck="false">
+      <div class="picker-wrap" id="pickerWrap" style="display:none">
+        <div class="picker-count" id="pickerCount"></div>
+        <div class="picker-list pane-add-list" id="pickerList"></div>
+      </div>
     </div>
+    <div id="pendingAdd"></div>
   </section>
 
   <section class="pane pane-team" id="teamsPanel">
@@ -2151,7 +2158,8 @@ function renderPicker() {
     const tb = el('span', 'pf');
     for (const t of sp.types) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
-    row.onclick = () => { pendingSpecies = sp.id; pendingForm = null; pendingDraft = freshDraft(); renderPicker(); };
+    row.onmousedown = ev => { if (ev) ev.preventDefault(); clearTimeout(pickerBlurTimer); };
+    row.onclick = () => { pendingSpecies = sp.id; pendingForm = null; pendingDraft = freshDraft(); pickerOpen = false; syncPickerList(); renderPicker(); };
     list.appendChild(row);
   }
   count.textContent = found + ' entries';
@@ -2214,13 +2222,14 @@ let pendingDraft = freshDraft();
 let pickerOpen = false;
 function togglePickerList() { pickerOpen = !pickerOpen; syncPickerList(); }
 function openPickerList() { pickerOpen = true; syncPickerList(); }
+let pickerBlurTimer = null;
+function closePickerListDeferred() {
+  clearTimeout(pickerBlurTimer);
+  pickerBlurTimer = setTimeout(() => { pickerOpen = false; syncPickerList(); }, 150);
+}
 function syncPickerList() {
   const wrap = document.getElementById('pickerWrap');
-  const inp = document.getElementById('pickerSearch');
-  const tog = document.getElementById('pickerToggle');
   if (wrap) wrap.style.display = pickerOpen ? '' : 'none';
-  if (inp) inp.style.display = pickerOpen ? '' : 'none';
-  if (tog) tog.textContent = pickerOpen ? '⌕ Search species… ▴' : '⌕ Search species… ▾';
 }
 
 
