@@ -1277,6 +1277,22 @@ function searchTeams() {
     return true;
   };
   const teamOf = entries => entries; // entries already [{e, form}]
+  // hard cap on fully-evolved (terminal) members: maxTerminal is a limit, not a wish.
+  // Enforced while the box still has non-terminal choices; an all-terminal box is exempt.
+  const f = state.settings.factors;
+  const maxTerm = f.maxTerminal;
+  const termIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).termCountable ? 1 : 0), 0);
+  const enforceTermCap = box.some(e => !profiles.get(e.id).termCountable);
+  const termCapOk = (team, termCountable) => !enforceTermCap || !termCountable || termIn(team) < maxTerm;
+  const fillRest = (team, entriesIn) => {
+    const rest = box.filter(e => !entriesIn.has(e.id))
+      .sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore);
+    for (const e of rest) {
+      if (team.length >= 6 || entriesIn.has(e.id)) continue;
+      if (profiles.get(e.id).termCountable && enforceTermCap && termIn(team) >= maxTerm) continue;
+      pushEntry(team, entriesIn, e);
+    }
+  };
   if (n <= 6) {
     // apply the identity + mega rules even on small boxes
     const team = [];
@@ -1311,6 +1327,7 @@ function searchTeams() {
       const idx = pickIndex();
       const x = individuals[idx];
       if (entriesIn.has(x.e.id)) continue;
+      if (!termCapOk(t, x.prof.termCountable)) continue;
       if (identsIn(t).has(identKey({ e: x.e }))) continue;
       if (x.v.isMega && megaIn(t) >= 1) {
         const alt = profiles.get(x.e.id).variants.find(v => !v.isMega);
@@ -1321,10 +1338,7 @@ function searchTeams() {
       entriesIn.add(x.e.id);
       t.push({ e: x.e, form: x.v.form });
     }
-    for (const e of box) {
-      if (t.length >= 6 || entriesIn.has(e.id)) continue;
-      pushEntry(t, entriesIn, e);
-    }
+    fillRest(t, entriesIn);
     return t;
   };
   const samples = Math.max(2500, Math.min(12000, Math.floor(500000 / n)));
@@ -1338,15 +1352,13 @@ function searchTeams() {
     const sorted = individuals.slice().sort((a, b) => b.v.monScore - a.v.monScore);
     for (const x of sorted) {
       if (greedy.length >= 6 || entriesIn.has(x.e.id)) continue;
+      if (!termCapOk(greedy, x.prof.termCountable)) continue;
       if (identsIn(greedy).has(identKey({ e: x.e, form: x.v.form }))) continue;
       if (x.v.isMega && megaIn(greedy) >= 1) continue;
       entriesIn.add(x.e.id);
       greedy.push({ e: x.e, form: x.v.form });
     }
-    for (const e of box) {
-      if (greedy.length >= 6 || entriesIn.has(e.id)) continue;
-      pushEntry(greedy, entriesIn, e);
-    }
+    fillRest(greedy, entriesIn);
   }
   best.push(greedy);
   // role-spread seed
@@ -1356,13 +1368,11 @@ function searchTeams() {
     seedPinned(spread, entriesIn);
     for (const role of ['Phys', 'Spec', 'Tank', 'Fast', 'Mixed']) {
       const x = individuals.find(i => !entriesIn.has(i.e.id) && i.v.role === role &&
+        termCapOk(spread, i.prof.termCountable) &&
         !(i.v.isMega && megaIn(spread) >= 1) && !identsIn(spread).has(identKey({ e: i.e, form: i.v.form })));
       if (x) { entriesIn.add(x.e.id); spread.push({ e: x.e, form: x.v.form }); }
     }
-    for (const e of box) {
-      if (spread.length >= 6 || entriesIn.has(e.id)) continue;
-      pushEntry(spread, entriesIn, e);
-    }
+    fillRest(spread, entriesIn);
   }
   best.push(spread.slice(0, 6));
 
@@ -1401,7 +1411,9 @@ function searchTeams() {
         for (const x of individuals) {
           if (x.e.id === curEntry.id && !pool.includes(x)) { pool.push(x); if (pool.length > 40) break; }
         }
+        const slotTermCnt = profiles.get(cand.team[slot].e.id).termCountable ? 1 : 0;
         for (const x of pool) {
+          if (enforceTermCap && (termIn(cand.team) - slotTermCnt + (x.prof.termCountable ? 1 : 0)) > maxTerm) continue;
           const saved = cand.team[slot];
           cand.team[slot] = { e: x.e, form: x.v.form };
           const s = scoreTeam(cand.team, profiles).total;
@@ -1531,8 +1543,8 @@ function renderSettings() {
   const fr2 = document.getElementById('factorRows');
   fr2.innerHTML = '';
   const flabels = {
-    atCap:'At-cap deprioritize ×', freedBase:'Freed boost base +', freedDecay:'Freed decay ×',
-    evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max terminal in team',
+    atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
+    evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread', speciesDup:'Duplicate species penalty',
   };
   const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[1,3,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1], speciesDup:[0,12,1] };
@@ -3147,7 +3159,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v16'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v17'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
