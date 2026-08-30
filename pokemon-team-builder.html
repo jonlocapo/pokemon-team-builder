@@ -33,6 +33,7 @@
   .brand { display: flex; align-items: baseline; gap: 8px; font-weight: 750; font-size: 15px; letter-spacing: .02em; }
   .brand-mark { color: var(--accent); font-size: 15px; }
   .brand-sub { color: var(--muted); font-weight: 400; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; }
+  .brand-ver { color: var(--good); font-size: 10.5px; font-family: var(--mono); background: rgba(92,201,122,.1); border: 1px solid rgba(92,201,122,.3); padding: 1px 6px; border-radius: 4px; }
   .topbar-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .modechip { cursor: pointer; }
   .menu-wrap { position: relative; }
@@ -203,7 +204,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark">▣</span> Team Builder <span class="brand-sub">dex-progress loadout</span></div>
+  <div class="brand"><span class="brand-mark">▣</span> Team Builder <span class="brand-sub">dex-progress loadout</span> <span class="brand-ver" id="buildStamp"></span></div>
   <div class="topbar-right">
     <span class="chip modechip" id="topModeChip" onclick="toggleModeQuick()" title="Switch between cap ladder and level target">Level target</span>
     <span class="hint" id="persistMsg"></span>
@@ -2880,9 +2881,11 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
+const BUILD_VER = 'v3'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
+document.getElementById('buildStamp').textContent = BUILD_VER + ' ' + BUILD_TS;
 </script>
 </body>
 </html>
