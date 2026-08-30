@@ -69,7 +69,7 @@ input:focus, select:focus, textarea:focus {
 
 .main-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0; height: calc(100vh - 84px);
 }
@@ -217,6 +217,14 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .picker-count { font-size: 11px; color: var(--muted); padding: 0 16px 6px; font-family: var(--hand); }
 
 .pending-card { background: rgba(74,111,165,.07); border: 2px solid var(--accent); border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; padding: 8px 10px; margin-bottom: 8px; }
+  .pending-card .field { margin-bottom: 6px; }
+  .pending-card label { margin-bottom: 1px; }
+  .pending-card select, .pending-card input { padding: 3px 6px; font-size: 12px; }
+  .pending-card .stat-preview { margin: 3px 0 0; gap: 3px; }
+  .pending-card .sp-stat { padding: 2px 0; }
+  .pending-card .abl-note, .pending-card .cap-note { font-size: 10px; margin-top: 2px; }
+  .pending-card .chip { padding: 1px 7px; font-size: 11.5px; }
+  .pending-card .btn-row { margin-top: 6px; }
 .pending-title { font-weight: 700; font-size: 13px; margin-bottom: 6px; font-family: var(--hand); }
 .pending-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
 .pend-field label { display: block; font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 2px; }
@@ -325,9 +333,12 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   <section class="pane pane-add">
     <div class="pane-head">Add Pokémon</div>
     <div id="pendingAdd"></div>
-    <input type="text" id="pickerSearch" placeholder="Search…" oninput="renderPicker()" autocomplete="off" spellcheck="false" style="width:100%;margin:0 0 6px">
-    <div class="picker-count" id="pickerCount"></div>
-    <div class="picker-list pane-add-list" id="pickerList"></div>
+    <button class="sec sm" id="pickerToggle" onclick="togglePickerList()">⌕ Search species… ▾</button>
+    <input type="text" id="pickerSearch" placeholder="Type to filter…" oninput="renderPicker()" onfocus="openPickerList()" autocomplete="off" spellcheck="false" style="width:100%;margin:0 0 6px;display:none">
+    <div class="picker-wrap" id="pickerWrap" style="display:none">
+      <div class="picker-count" id="pickerCount"></div>
+      <div class="picker-list pane-add-list" id="pickerList"></div>
+    </div>
   </section>
 
   <section class="pane pane-team" id="teamsPanel">
@@ -1591,17 +1602,29 @@ function renderMonCard(e, p) {
   const editBtn = el('button', 'sec sm', 'Edit');
   editBtn.onclick = () => openEdit(e.id);
   const kids = evoChildrenOfEntry(e);
-  // quick cap action: mark at the current cap, re-park a freed mon, or clear an at-cap mark
+  // quick action: Cap mode → mark at the current cap / re-park / clear;
+  // Level mode → set this mon's actual level to the level target (and recompute)
   const cur = state.settings.cap;
   const r = e.reachedCap;
-  const capLabel = (r != null && r >= cur) ? 'Cap ✓' : (r != null ? 'Re-cap ' + cur : 'Cap ' + cur);
+  let capLabel, capTitle, capAct;
+  if (state.settings.mode === 'level') {
+    const tgt = state.settings.levelTarget || 25;
+    const atTgt = e.level != null && e.level === tgt;
+    capLabel = atTgt ? 'Target ' + tgt + ' ✓' : 'Target ' + tgt;
+    capTitle = atTgt ? 'Already at the level target — click to re-set' : 'Set this Pokémon to the level target (' + tgt + ')';
+    capAct = () => { e.level = tgt; save(); renderAll(); };
+  } else {
+    capLabel = (r != null && r >= cur) ? 'Cap ✓' : (r != null ? 'Re-cap ' + cur : 'Cap ' + cur);
+    capTitle = capLabel === 'Cap ✓' ? 'At cap — click to clear the mark' : 'Click when it reaches cap ' + cur;
+    capAct = () => {
+      if (e.reachedCap != null && e.reachedCap >= state.settings.cap) e.reachedCap = null;
+      else e.reachedCap = state.settings.cap;
+      save(); renderAll();
+    };
+  }
   const capBtn = el('button', 'sec sm', capLabel);
-  capBtn.title = capLabel === 'Cap ✓' ? 'At cap — click to clear the mark' : 'Click when it reaches cap ' + cur;
-  capBtn.onclick = () => {
-    if (e.reachedCap != null && e.reachedCap >= state.settings.cap) e.reachedCap = null;
-    else e.reachedCap = state.settings.cap;
-    save(); renderAll();
-  };
+  capBtn.title = capTitle;
+  capBtn.onclick = capAct;
   acts.appendChild(editBtn); acts.appendChild(capBtn);
   if (kids.length) { // the Evolve button vanishes once there is nothing left to evolve into
     const evoBtn = el('button', 'sec sm', 'Evolve');
@@ -2105,6 +2128,7 @@ let pendingSpecies = null;   // species id selected in the add pane, waiting for
 let pendingForm = null;       // form id chosen via the pending Form select
 function openPicker() { renderPicker(); }
 function renderPicker() {
+  syncPickerList();
   const q = (document.getElementById('pickerSearch').value || '').toLowerCase();
   const list = document.getElementById('pickerList');
   const count = document.getElementById('pickerCount');
@@ -2167,7 +2191,7 @@ function renderPendingAdd() {
       ivs: draft.ivs, evs: draft.evs, evoOverride: draft.evoOverride,
       avail: draft.avail,
     });
-    pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft();
+    pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft(); pickerOpen = false; syncPickerList();
     const searchInp = document.getElementById('pickerSearch');
     if (searchInp) searchInp.value = '';
     renderPicker();
@@ -2187,7 +2211,17 @@ function freshDraft() {
   };
 }
 let pendingDraft = freshDraft();
-
+let pickerOpen = false;
+function togglePickerList() { pickerOpen = !pickerOpen; syncPickerList(); }
+function openPickerList() { pickerOpen = true; syncPickerList(); }
+function syncPickerList() {
+  const wrap = document.getElementById('pickerWrap');
+  const inp = document.getElementById('pickerSearch');
+  const tog = document.getElementById('pickerToggle');
+  if (wrap) wrap.style.display = pickerOpen ? '' : 'none';
+  if (inp) inp.style.display = pickerOpen ? '' : 'none';
+  if (tog) tog.textContent = pickerOpen ? '⌕ Search species… ▴' : '⌕ Search species… ▾';
+}
 
 
 // ══════════════════════════════════════════════════════════════════
