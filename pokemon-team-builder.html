@@ -176,8 +176,8 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .mon-actions button { flex: 1; }
 .mon-del { position: absolute; top: 5px; right: 7px; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0; }
 .mon-del:hover { color: var(--bad); }
-.mon-del.mon-pin { right: 31px; }
-.mon-del.pin-on { color: var(--accent); }
+.mon-head-pin { background: none; border: none; cursor: pointer; padding: 0; font-size: 11.5px; line-height: 1.2; color: var(--muted); }
+.mon-head-pin.on { color: var(--accent); }
 .empty { color: var(--muted); font-size: 13px; padding: 18px 0; text-align: center; font-family: var(--hand); }
 
 .team-card { border: 2px solid var(--ink2); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; background: var(--paper2); box-shadow: 2px 2px 0 rgba(51,48,42,.12); }
@@ -1613,6 +1613,10 @@ function renderMonCard(e, p) {
   head.appendChild(el('span', 'mon-name', dispName(e)));
   const f = formOf(e);
   if (f && !isSeparateForm(f)) head.appendChild(el('span', 'mon-form', formChipLabel(f)));
+  const pinBtn = el('button', 'mon-head-pin' + (e.pinned ? ' on' : ''), e.pinned ? '📌' : '📍');
+  pinBtn.title = e.pinned ? 'Unpin' : 'Pin';
+  pinBtn.onclick = () => { e.pinned = !e.pinned; save(); renderAll(); };
+  head.appendChild(pinBtn);
   if (e.level) head.appendChild(el('span', 'mon-lv', 'Lv' + e.level));
   head.appendChild(el('span', 'mon-dex', '#' + String(dexNo(e)).padStart(3, '0')));
   card.appendChild(head);
@@ -1689,10 +1693,6 @@ function renderMonCard(e, p) {
     acts.appendChild(evoBtn);
   }
   card.appendChild(acts);
-  const pinBtn = el('button', 'mon-del mon-pin' + (e.pinned ? ' pin-on' : ''), '📌');
-  pinBtn.title = e.pinned ? 'Unpin' : 'Pin';
-  pinBtn.onclick = () => { e.pinned = !e.pinned; save(); renderAll(); };
-  card.appendChild(pinBtn);
   const del = el('button', 'mon-del', '✕');
   del.onclick = () => { state.box = state.box.filter(x => x.id !== e.id); save(); renderAll(); };
   card.appendChild(del);
@@ -3110,7 +3110,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v12'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v13'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
