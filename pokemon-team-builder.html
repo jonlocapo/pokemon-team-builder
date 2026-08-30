@@ -591,6 +591,7 @@ function migrateEntry(e) {
   if (e && !Array.isArray(e.avail)) e.avail = e.form ? [e.form] : [];
   if (e && e.shiny == null) e.shiny = false;
   if (e && e.availBase === undefined) e.availBase = true;
+  if (e && e.pinned == null) e.pinned = false;
   return e;
 }
 function save() {
@@ -1238,6 +1239,9 @@ function searchTeams() {
   if (n === 0) return [];
   const profiles = computeProfiles();
   const megaIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).variantFor(t.form).isMega ? 1 : 0), 0);
+  // pinned mons are forced members of every team (quest / targeted training)
+  const pinnedList = box.filter(x => x.pinned);
+  const seedPinned = (team, entriesIn) => { for (const e of pinnedList) pushEntry(team, entriesIn, e); };
   // add an entry to a team: identity rule + mega fallback (base variant when the mega slot is taken)
   const pushEntry = (team, entriesIn, e) => {
     let bv = profiles.get(e.id).bestVariant;
@@ -1256,7 +1260,8 @@ function searchTeams() {
     // apply the identity + mega rules even on small boxes
     const team = [];
     const entriesIn = new Set();
-    const sorted = box.slice().sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore);
+    const sorted = box.slice().sort((a, b) => (b.pinned ? 0 : 1) - (a.pinned ? 0 : 1)
+      || profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore);
     for (const e of sorted) pushEntry(team, entriesIn, e);
     const t6 = megaReallocation(team, profiles);
     return [{ team: t6, score: scoreTeam(t6, profiles) }];
@@ -1279,6 +1284,7 @@ function searchTeams() {
   const sampleTeam = () => {
     const t = [];
     const entriesIn = new Set();
+    seedPinned(t, entriesIn);
     let guard = 0;
     while (t.length < 6 && guard++ < 80) {
       const idx = pickIndex();
@@ -1307,6 +1313,7 @@ function searchTeams() {
   const greedy = [];
   {
     const entriesIn = new Set();
+    seedPinned(greedy, entriesIn);
     const sorted = individuals.slice().sort((a, b) => b.v.monScore - a.v.monScore);
     for (const x of sorted) {
       if (greedy.length >= 6 || entriesIn.has(x.e.id)) continue;
@@ -1325,6 +1332,7 @@ function searchTeams() {
   const spread = [];
   {
     const entriesIn = new Set();
+    seedPinned(spread, entriesIn);
     for (const role of ['Phys', 'Spec', 'Tank', 'Fast', 'Mixed']) {
       const x = individuals.find(i => !entriesIn.has(i.e.id) && i.v.role === role &&
         !(i.v.isMega && megaIn(spread) >= 1) && !identsIn(spread).has(identKey({ e: i.e, form: i.v.form })));
@@ -1348,6 +1356,7 @@ function searchTeams() {
       const inTeam = new Set(cand.team.map(t => t.e.id));
       const megaNow = megaIn(cand.team);
       for (let slot = 0; slot < cand.team.length; slot++) {
+        if (cand.team[slot].e.pinned) continue; // pinned keep their slot
         const pool = [];
         let guard = 0;
         while (pool.length < 24 && guard++ < 200) {
@@ -1627,6 +1636,9 @@ function renderMonCard(e, p) {
     + ' · BSR ' + (p.bestVariant.BSR || 0).toFixed(0)
     + ' · POT ' + (p.bestVariant.potential || 0)));
   const chips = el('div', 'mon-chips');
+  const pinChip = el('span', 'chip' + (e.pinned ? ' on' : ''), e.pinned ? '📌 Pinned' : '📌 Pin');
+  pinChip.onclick = () => { e.pinned = !e.pinned; save(); renderAll(); };
+  chips.appendChild(pinChip);
   const levelMode = state.settings.mode === 'level';
   if (e.shiny) chips.appendChild(el('span', 'tag shiny', 'SHINY'));
   if (p.atCap) chips.appendChild(el('span', 'tag atcap', (levelMode ? 'AHEAD' : 'AT CAP') + ' ×' + p.capFactor.toFixed(2)));
@@ -1832,7 +1844,7 @@ function addToBox(species, form, opts) {
     const existing = state.box.find(e => e.species === species && e.form && !isSeparateForm(FORM_BY_ID.get(e.form)));
     if (existing) { existing.form = null; save(); renderAll(); return; } // base is this individual
   }
-  const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], availBase: o.availBase !== false, level: null, reachedCap: null, nature: null, ability: null, shiny: false };
+  const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], availBase: o.availBase !== false, pinned: false, level: null, reachedCap: null, nature: null, ability: null, shiny: false };
   if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
   if (o.nature) entry.nature = o.nature;
   if (o.ability) entry.ability = o.ability;
@@ -3097,7 +3109,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v10'; const BUILD_TS = '2026-08-30';
+const BUILD_VER = 'v11'; const BUILD_TS = '2026-08-30';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
