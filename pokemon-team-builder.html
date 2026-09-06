@@ -120,6 +120,8 @@ input:focus, select:focus, textarea:focus {
     border-radius: 4px;
     box-shadow: 0 -4px 16px rgba(51,48,42,.25); margin: 0 0 14px;
   }
+  #teamHead { cursor: pointer; }
+  #teamCaret { font-size: 15px; }
 }
 
 .panel { background: transparent; border: none; border-radius: 0; padding: 0; }
@@ -601,7 +603,7 @@ let state = {
     mode: 'cap', levelTarget: 25, levelStep: 5,
 
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:55, capEvo:30 },
-    teamCollapsed: false,
+    teamCollapsed: true,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
                maxSameType:2, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
@@ -1765,7 +1767,8 @@ function isVerticalMode() {
 }
 function renderTeams() {
   const vertical = isVerticalMode();
-  const collapsed = vertical && !!state.settings.teamCollapsed;
+  // vertical rests collapsed (sticky footer that expands); horizontal never collapses
+  const collapsed = vertical && state.settings.teamCollapsed !== false;
   const caret = document.getElementById('teamCaret');
   if (caret) { caret.style.display = vertical ? 'inline-block' : 'none'; caret.textContent = collapsed ? '▸' : '▾'; }
   const head = document.getElementById('teamHead');
@@ -3240,11 +3243,17 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v21'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v22'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
 renderPicker();
+// entering/leaving vertical mode must re-render the teams footer (caret + collapse)
+let lastVertical = isVerticalMode();
+if (window.addEventListener) window.addEventListener('resize', () => {
+  const v = isVerticalMode();
+  if (v !== lastVertical) { lastVertical = v; renderTeams(); }
+});
 document.getElementById('buildStamp').textContent = BUILD_VER + ' ' + BUILD_TS;
 </script>
 </body>
