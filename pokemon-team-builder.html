@@ -947,7 +947,12 @@ function computeProfiles() {
   const f = state.settings.factors;
   const profiles = new Map();
   const buildVariant = (e, form) => {
-    const st = effectiveStats(e, form);
+    // Score on base-scale stats (base + nature/ability/form mults), NEVER on
+    // level-scaled real stats: the CAP axes are z-scored for base scale, so a
+    // low-level import would otherwise score near zero. Level still matters via
+    // cap factor, evo factor, at-cap counts and training bonuses. (Real stats
+    // are only for display — see the edit-modal preview.)
+    const st = effectiveStats(Object.assign({}, e, { level: null, ivs: null, evs: null }), form);
     const ab = abilityDef(e);
     const powerRaw = Math.max(st[1], st[3]) + 0.25 * Math.min(st[1], st[3]);
     const power = powerRaw * (ab && ab.power ? ab.power : 1);
@@ -2834,6 +2839,14 @@ function scanGen3(buf) {
 }
 
 // decode a candidate record into a mon under a given species resolver + checksum mode
+// ability slot bit -> ability name from the dex lists, regular slots only.
+// (Vanilla layout has no hidden-ability bit, so a hacked-in hidden ability maps
+// to its regular slot — override it in the edit modal if needed.)
+function abilityNameFor(nat, form, slot) {
+  const src = form && FORM_BY_ID.has(form) ? FORM_BY_ID.get(form) : SPECIES_BY_ID.get(nat);
+  const list = ((src && src.abilities) || []).filter(a => !a.startsWith('H:'));
+  return list[slot] || list[0] || null;
+}
 function decodeMon3(buf, rec, mode, resolver) {
   const c2 = buf.slice(rec.off, rec.off + 80);
   decryptPK3(c2, 0);
@@ -2856,6 +2869,7 @@ function decodeMon3(buf, rec, mode, resolver) {
   const evs2 = [c2[0x38], c2[0x39], c2[0x3A], c2[0x3C], c2[0x3D], c2[0x3B]];
   return { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form, shiny,
            ivs: ivWord2 ? ivs2 : null, evs: evWordPresent(c2) ? evs2 : null,
+           ability: abilityNameFor(nat, form, (ivWord2 >>> 31) & 1),
            srcKey: 'g3:' + (rec.pid >>> 0) + ':' + (oid2 >>> 0) };
 }
 
@@ -2887,6 +2901,7 @@ function decodePlainBoxMon(seg, off, resolver, rates) {
   const ivs = [ivWord & 31, (ivWord >> 5) & 31, (ivWord >> 10) & 31, (ivWord >> 20) & 31, (ivWord >> 25) & 31, (ivWord >> 15) & 31];
   const evs = [seg[off + 0x18], seg[off + 0x19], seg[off + 0x1A], seg[off + 0x1C], seg[off + 0x1D], seg[off + 0x1B]];
   return { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form, shiny, ivs, evs,
+           ability: abilityNameFor(nat, form, (ivWord >>> 31) & 1),
            srcKey: (pid || oid) ? 'sg:' + pid + ':' + oid : null };
 }
 // checksum-valid 80-byte window WITHOUT decrypting (plaintext layout like the boxes)
@@ -3127,6 +3142,7 @@ function applySavUpdate(e, m) {
   e.form = m.form && FORM_BY_ID.has(m.form) ? m.form : null;
   if (m.level != null) e.level = m.level;
   if (m.nature) e.nature = m.nature;
+  if (!e.ability && m.ability) e.ability = m.ability;
   if (m.shiny != null) e.shiny = !!m.shiny;
   if (m.ivs) e.ivs = m.ivs;
   if (m.evs) e.evs = m.evs;
@@ -3162,11 +3178,11 @@ function renderSavPreview() {
   }
   body.appendChild(modeRow);
   body.appendChild(el('div', null, 'Found ' + uniq.length + ' unique Pokémon (' + savMons.length + ' records, ' + savFormat + ').'));
-  body.appendChild(el('div', 'hint', 'Levels & natures from the save; at-cap suggested from the ladder; unknown species marked ?.'));
+  body.appendChild(el('div', 'hint', 'Levels, natures & abilities from the save; at-cap suggested from the ladder; unknown species marked ?.'));
   const tbl = el('table', 'import-result');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['Species', 'Lv', 'Nature', 'Cap', '']) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  for (const h of ['Species', 'Lv', 'Nature', 'Ability', 'Cap', '']) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
   thead.appendChild(hr); tbl.appendChild(thead);
   const tbody = document.createElement('tbody');
   for (const m of uniq) {
@@ -3197,6 +3213,7 @@ function renderSavPreview() {
     tr.appendChild(td1);
     const td2 = document.createElement('td'); td2.textContent = m.level; tr.appendChild(td2);
     const td3 = document.createElement('td'); td3.textContent = m.nature || '—'; tr.appendChild(td3);
+    const tdAb = document.createElement('td'); tdAb.textContent = m.ability ? prettyAbility(m.ability) : '—'; tr.appendChild(tdAb);
     const rc = autoReachedCap(m.level);
     const td4 = document.createElement('td');
     td4.textContent = rc === null ? 'fresh' : (rc >= state.settings.cap ? 'AT CAP' : 'freed (cap ' + rc + ')');
@@ -3232,7 +3249,7 @@ function renderSavPreview() {
       const rc = autoReachedCap(m.level);
       const fid2 = m.form && FORM_BY_ID.has(m.form) ? m.form : null;
       const availM = fid2 ? [fid2] : (m.avail || []);
-      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: null, shiny: !!m.shiny, ivs: m.ivs || null, evs: m.evs || null, srcKey: m.srcKey || null });
+      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: m.ability || null, shiny: !!m.shiny, ivs: m.ivs || null, evs: m.evs || null, srcKey: m.srcKey || null });
       added++;
     }
     save(); renderAll(); closeModal();
