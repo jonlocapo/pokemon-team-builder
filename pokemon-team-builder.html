@@ -2017,15 +2017,18 @@ function entryEditorFields(body, entry, after) {
   nsel.value = e.nature || '';
   nsel.onchange = () => { e.nature = nsel.value || null; after(e); };
   nf.appendChild(nsel);
-  const stBase = statsOf(e);
   const stEff = effectiveStats(e);
+  // like-with-like baseline: same level/IVs/EVs/ability but neutral nature.
+  // (Comparing level-scaled actuals against raw base stats is meaningless —
+  // a Lv1 mon would show -40 everywhere.)
+  const stNeutral = effectiveStats(Object.assign({}, e, { nature: null }));
   const preview = el('div', 'stat-preview');
   const labels = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
   for (let i = 0; i < 6; i++) {
     const cell = el('div', 'sp-stat');
     cell.appendChild(el('span', null, labels[i]));
     cell.appendChild(el('b', null, String(stEff[i])));
-    const d = stEff[i] - stBase[i];
+    const d = stEff[i] - stNeutral[i];
     cell.appendChild(el('span', 'delta ' + (d > 0 ? 'up' : d < 0 ? 'down' : ''), d > 0 ? '+' + d : (d < 0 ? String(d) : '·')));
     preview.appendChild(cell);
   }
