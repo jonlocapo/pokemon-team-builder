@@ -617,6 +617,7 @@ function migrateEntry(e) {
   if (e && e.availBase === undefined) e.availBase = true;
   if (e && e.pinned == null) e.pinned = false;
   if (e && e.excluded == null) e.excluded = false;
+  if (e && e.srcKey === undefined) e.srcKey = null;
   return e;
 }
 function save() {
@@ -2784,7 +2785,10 @@ function scanGen1(buf) {
     let movesOk = true;
     for (let mt = 0; mt < 4; mt++) { const mv = buf[o + 8 + mt]; if (mv > 165 && mv !== 255) { movesOk = false; break; } }
     if (!movesOk) return;
-    out.push({ nat, level, nature: null, src: 'gen1' });
+    // stable identity for re-import matching: OT ID + IVs never change (species
+    // excluded — an evolved mon matches too, so it updates instead of duplicating)
+    const ot = u16(buf, o + 12), iv = u16(buf, o + 27);
+    out.push({ nat, level, nature: null, src: 'gen1', srcKey: (ot || iv) ? 'g1:' + ot + ':' + iv : null });
   };
   // 33-byte box records + 44-byte party records (same header layout, level at +33)
   for (let box = 0; box < 12; box++) for (let slot = 0; slot < 20; slot++) tryAt(0x4000 + box * 660 + slot * 33, 3);
@@ -2848,7 +2852,8 @@ function decodeMon3(buf, rec, mode, resolver) {
   const ivs2 = [ivWord2 & 31, (ivWord2 >> 5) & 31, (ivWord2 >> 10) & 31, (ivWord2 >> 20) & 31, (ivWord2 >> 25) & 31, (ivWord2 >> 15) & 31];
   const evs2 = [c2[0x38], c2[0x39], c2[0x3A], c2[0x3C], c2[0x3D], c2[0x3B]];
   return { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form, shiny,
-           ivs: ivWord2 ? ivs2 : null, evs: evWordPresent(c2) ? evs2 : null };
+           ivs: ivWord2 ? ivs2 : null, evs: evWordPresent(c2) ? evs2 : null,
+           srcKey: 'g3:' + (rec.pid >>> 0) + ':' + (oid2 >>> 0) };
 }
 
 // ── Soulgold / HnS-fork sector saves ──────────────────────────────
@@ -2878,7 +2883,8 @@ function decodePlainBoxMon(seg, off, resolver, rates) {
   const ivWord = u32(seg, off + 0x28);
   const ivs = [ivWord & 31, (ivWord >> 5) & 31, (ivWord >> 10) & 31, (ivWord >> 20) & 31, (ivWord >> 25) & 31, (ivWord >> 15) & 31];
   const evs = [seg[off + 0x18], seg[off + 0x19], seg[off + 0x1A], seg[off + 0x1C], seg[off + 0x1D], seg[off + 0x1B]];
-  return { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form, shiny, ivs, evs };
+  return { nat, raw, level, nature: GEN3_NATURE_ORDER[natureIdx] || null, form, shiny, ivs, evs,
+           srcKey: (pid || oid) ? 'sg:' + pid + ':' + oid : null };
 }
 // checksum-valid 80-byte window WITHOUT decrypting (plaintext layout like the boxes)
 function rawValidPKX(buf, o) {
@@ -3088,6 +3094,46 @@ function switchSavMode(mode) {
     : mode === 'custom' ? 'gen3 custom species.h' : 'gen3 vanilla (RSE/FRLG/Emerald)';
   renderSavPreview();
 }
+// preview dedupe: same individual (srcKey) or same printed row collapses to one row
+function savRowKey(m) {
+  return (m.srcKey || '') + '|' + m.nat + '|' + m.level + '|' + (m.nature || '') + '|' + (m.form || '');
+}
+// re-import check: match a save mon against the box.
+// Same srcKey = same individual (level-ups and evolutions update in place).
+// Otherwise a single keyless same-species entry is adopted; exact-stats keyless
+// matches keep legacy behavior. Anything else is a new Pokémon.
+function findBoxMatch(m) {
+  if (m.srcKey) {
+    const byKey = state.box.find(b => b.srcKey === m.srcKey);
+    if (byKey) return byKey;
+  }
+  const keyless = state.box.filter(b => !b.srcKey && b.species === m.nat);
+  if (keyless.length === 1) return keyless[0];
+  if (!m.srcKey) {
+    const legacy = state.box.find(b => !b.srcKey && b.species === m.nat && b.level === m.level && b.form === (m.form || null));
+    if (legacy) return legacy;
+  }
+  return null;
+}
+// sync a box entry from its save record: save wins for identity/level/nature/stats.
+// Ticks, pins and exclusions are user curation and stay untouched.
+function applySavUpdate(e, m) {
+  const evolved = e.species !== m.nat || (e.form || null) !== (m.form || null);
+  if (!e.srcKey && m.srcKey) e.srcKey = m.srcKey;
+  e.species = m.nat;
+  e.form = m.form && FORM_BY_ID.has(m.form) ? m.form : null;
+  if (m.level != null) e.level = m.level;
+  if (m.nature) e.nature = m.nature;
+  if (m.shiny != null) e.shiny = !!m.shiny;
+  if (m.ivs) e.ivs = m.ivs;
+  if (m.evs) e.evs = m.evs;
+  e.reachedCap = autoReachedCap(e.level);
+  if (evolved) {
+    e.avail = e.form ? [e.form] : [];
+    const availAb = abilitiesOf(e);
+    if (e.ability && !availAb.includes(e.ability)) e.ability = availAb[0] || null;
+  }
+}
 function renderSavPreview() {
   const body = document.getElementById('savBody');
   body.innerHTML = '';
@@ -3097,7 +3143,7 @@ function renderSavPreview() {
   }
   const byKey = new Map();
   for (const m of savMons) {
-    const key = m.nat + '|' + m.level + '|' + (m.nature || '') + '|' + (m.form || '');
+    const key = savRowKey(m);
     if (!byKey.has(key)) byKey.set(key, m);
   }
   const uniq = [...byKey.values()];
@@ -3153,6 +3199,7 @@ function renderSavPreview() {
     td4.textContent = rc === null ? 'fresh' : (rc >= state.settings.cap ? 'AT CAP' : 'freed (cap ' + rc + ')');
     tr.appendChild(td4);
     const td5 = document.createElement('td');
+    if (findBoxMatch(m)) td5.appendChild(el('span', 'hint', 'update '));
     const del = el('button', 'sec sm', 'skip');
     del.onclick = () => { tr.remove(); m.skip = true; };
     td5.appendChild(del);
@@ -3174,19 +3221,19 @@ function renderSavPreview() {
   cancel.onclick = closeModal;
   const addBtn = el('button', '', 'Add ' + uniq.length + ' to box');
   addBtn.onclick = () => {
-    let added = 0, skipped = 0;
+    let added = 0, updated = 0;
     for (const m of uniq) {
       if (m.skip || !SPECIES_BY_ID.get(m.nat)) continue;
+      const hit = findBoxMatch(m);
+      if (hit) { applySavUpdate(hit, m); updated++; continue; }
       const rc = autoReachedCap(m.level);
-      const dup = state.box.some(b => b.species === m.nat && b.level === m.level && b.form === (m.form || null));
-      if (dup) { skipped++; continue; }
       const fid2 = m.form && FORM_BY_ID.has(m.form) ? m.form : null;
       const availM = fid2 ? [fid2] : (m.avail || []);
-      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: null, shiny: !!m.shiny, ivs: m.ivs || null, evs: m.evs || null });
+      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: null, shiny: !!m.shiny, ivs: m.ivs || null, evs: m.evs || null, srcKey: m.srcKey || null });
       added++;
     }
     save(); renderAll(); closeModal();
-    if (added) alert('Added ' + added + ' Pokémon' + (skipped ? ' (' + skipped + ' duplicates skipped)' : '') + '. Check abilities/natures and the cap marks on the cards.');
+    if (added || updated) alert('Imported ' + added + ' new' + (updated ? ', updated ' + updated : '') + '. Check abilities/natures and the cap marks on the cards.');
   };
   acts.appendChild(cancel); acts.appendChild(addBtn);
   body.appendChild(acts);
@@ -3243,7 +3290,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v22'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v23'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
