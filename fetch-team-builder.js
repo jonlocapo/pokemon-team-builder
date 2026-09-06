@@ -118,6 +118,8 @@ const CURATED_FORM_NAMES = new Set([
   'silvally-fighting', 'silvally-fire', 'silvally-flying', 'silvally-ghost', 'silvally-grass',
   'silvally-ground', 'silvally-ice', 'silvally-poison', 'silvally-psychic', 'silvally-rock',
   'silvally-steel', 'silvally-water',
+  // partner forms (LGPE starters: own stats, can never evolve)
+  'pikachu-starter', 'eevee-starter',
 ]);
 
 function formKindOf(name) {
@@ -127,6 +129,7 @@ function formKindOf(name) {
   if (name.endsWith('-hisui')) return 'hisui';
   if (name.endsWith('-paldea')) return 'paldea';
   if (name.startsWith('rotom-')) return 'appliance';
+  if (name === 'pikachu-starter' || name === 'eevee-starter') return 'starter';
   const item = ['deoxys-attack', 'deoxys-defense', 'deoxys-speed', 'giratina-origin', 'shaymin-sky',
     'kyurem-black', 'kyurem-white', 'necrozma-dawn', 'necrozma-dusk-wings', 'necrozma-ultra', 'hoopa-unbound'];
   if (item.includes(name)) return 'item';
@@ -151,6 +154,7 @@ const FORM_LABEL = {
   'silvally-fire': 'Fire', 'silvally-flying': 'Flying', 'silvally-ghost': 'Ghost', 'silvally-grass': 'Grass',
   'silvally-ground': 'Ground', 'silvally-ice': 'Ice', 'silvally-poison': 'Poison', 'silvally-psychic': 'Psychic',
   'silvally-rock': 'Rock', 'silvally-steel': 'Steel', 'silvally-water': 'Water',
+  'pikachu-starter': 'Partner', 'eevee-starter': 'Partner',
 };
 
 function formVariant(name) {
@@ -159,6 +163,7 @@ function formVariant(name) {
   if (name.endsWith('-hisui')) return 'hisui';
   if (name.endsWith('-paldea')) return 'paldea';
   if (name === 'basculin-white-striped') return 'white-striped';
+  if (name === 'pikachu-starter' || name === 'eevee-starter') return 'starter';
   return '';
 }
 
@@ -183,7 +188,7 @@ function stripFormSuffix(name) {
     '-white-striped', '-bloodmoon', '-therian', '-wellspring', '-hearthflame', '-cornerstone',
     '-pom-pom', '-sensu', '-pau', '-school', '-meteor', '-noice', '-hero', '-zen', '-origin', '-sky',
     '-unbound', '-attack', '-defense', '-speed', '-black', '-white', '-dawn', '-dusk-wings', '-ultra',
-    '-sunny', '-rainy', '-snowy', '-combat', '-blaze', '-aqua']) {
+    '-sunny', '-rainy', '-snowy', '-combat', '-blaze', '-aqua', '-starter']) {
     if (b.endsWith(suf)) { b = b.slice(0, -suf.length); break; }
   }
   if (b.startsWith('rotom-')) b = 'rotom';
@@ -403,6 +408,8 @@ async function main() {
     562:  { '': [563], 'galar': [867] },                         // yamask: cofagrigus / runerigus
   };
   for (const [sid, map] of Object.entries(EVO_FIXUPS)) evoMap[Number(sid)] = map;
+  // partner pikachu / partner eevee can never evolve (empty variant list, not fallback)
+  for (const sid of [25, 133]) { if (evoMap[sid]) evoMap[sid]['starter'] = []; }
 
   const data = {
     generated: new Date().toISOString().slice(0, 10),
@@ -411,7 +418,7 @@ async function main() {
     formGroups: {
       mega: 'Mega Evolutions', alola: 'Alolan forms', galar: 'Galarian forms', hisui: 'Hisuian forms',
       paldea: 'Paldean forms', appliance: 'Rotom appliances', item: 'Item/location forms',
-      misc: 'Misc forms',
+      misc: 'Misc forms', starter: 'Partner forms',
     },
     growth: { rateById: Object.fromEntries(growthRateById), curves: growthCurves },
     expansion: expansionTable,
