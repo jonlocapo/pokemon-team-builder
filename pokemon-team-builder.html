@@ -618,6 +618,9 @@ function migrateEntry(e) {
   if (e && e.pinned == null) e.pinned = false;
   if (e && e.excluded == null) e.excluded = false;
   if (e && e.srcKey === undefined) e.srcKey = null;
+  // one-time cleanup: imported IVs/EVs are not stored (entries use base-scale
+  // stats; the save stays the source of truth and re-derives them on re-import)
+  if (e) { e.ivs = null; e.evs = null; }
   return e;
 }
 function save() {
@@ -2904,18 +2907,6 @@ function decodePlainBoxMon(seg, off, resolver, rates) {
            ability: abilityNameFor(nat, form, (ivWord >>> 31) & 1),
            srcKey: (pid || oid) ? 'sg:' + pid + ':' + oid : null };
 }
-// checksum-valid 80-byte window WITHOUT decrypting (plaintext layout like the boxes)
-function rawValidPKX(buf, o) {
-  if (o + 80 > buf.length || u32(buf, o) === 0) return false;
-  const want = u16(buf, o + 0x1C);
-  let sumA = 0, sumB = 0;
-  for (let i = 0; i < 12; i++) {
-    const v = u32(buf, o + 0x20 + i * 4);
-    sumA = (sumA + (v & 0xFFFF) + ((v >>> 16) & 0xFFFF)) & 0xFFFF;
-    sumB = (sumB + v + (v >>> 16)) >>> 0;
-  }
-  return sumA === want || (sumB & 0xFFFF) === want;
-}
 function scanSoulgold(buf) {
   const SECTOR = 4096, DATA = 3968, FOOT = 4084, SIGN = 0x08012025;
   if (buf.length < 32 * SECTOR) return [];
@@ -2931,14 +2922,11 @@ function scanSoulgold(buf) {
   }
   if (byLogical.size < 2) return [];
   const storage = new Uint8Array(9 * DATA);
-  let got = 0;
   for (let k = 0; k < 9; k++) {
     const phys = byLogical.get(5 + k);
     if (phys === undefined) continue;
     storage.set(buf.slice(phys * SECTOR, phys * SECTOR + DATA), k * DATA);
-    got++;
   }
-  if (!got) return [];
   const resolver = speciesResolver('expansion');
   const rates = (DEX_DATA.growth && DEX_DATA.growth.rateById) || {};
   const out = [];
@@ -2947,7 +2935,8 @@ function scanSoulgold(buf) {
     if (!m) return;
     // merge: a mega-form slot and the base form of the same individual are ONE mon —
     // the mega becomes an available tick on the kept entry
-    const key = m.nat + '|' + m.level + '|' + (m.nature || '') + (m.shiny ? '|s' : '');
+    // (keyed by individual: same-species twins with different PIDs are kept separately)
+    const key = (m.srcKey || '') + '|' + m.nat + '|' + m.level + '|' + (m.nature || '') + (m.shiny ? '|s' : '');
     if (boxKeys.has(key)) return;
     boxKeys.add(key);
     const existing = out.find(x => x.nat === m.nat && x.form === null && m.form);
@@ -2963,24 +2952,52 @@ function scanSoulgold(buf) {
     const off = 4 + (b * 30 + s) * 76;
     pushMon(decodePlainBoxMon(storage, off, resolver, rates));
   }
-  // party / daycare live outside the storage sectors: slide every offset for plaintext
-  // records (same layout as the boxes). Each window is judged on its own merits
-  // (checksum + hasSpecies) because scanGen3's greedy dedupe can keep a shifted
-  // ghost window that shadows the real record.
+  // Party: count u32 + N consecutive 96-byte records (76-byte box layout + 20-byte
+  // battle tail carrying the true level at +80) in the newest non-storage sectors.
+  // NB: Soulgold records carry no usable checksum (constant 0x00FF), so checksum-
+  // gated discovery only yields phantoms here — every candidate is validated
+  // structurally instead (flags, species, exp-level == tail level).
   const storeSectors = new Set();
   for (let k = 0; k < 9; k++) { const phys = byLogical.get(5 + k); if (phys !== undefined) storeSectors.add(phys); }
-  for (let o = 0; o + 80 <= buf.length; o++) {
-    if (storeSectors.has(Math.floor(o / SECTOR))) continue;
-    if (!rawValidPKX(buf, o)) continue;
-    pushMon(decodePlainBoxMon(buf, o, resolver, rates));
-  }
-  // encrypted records (vanilla-style party storage): only hits that did NOT validate
-  // as plaintext get the decrypt path — decrypting a plaintext window yields garbage.
-  for (const h of scanGen3(buf)) {
-    if (storeSectors.has(Math.floor(h.off / SECTOR))) continue;
-    if (rawValidPKX(buf, h.off)) continue;
-    const m = decodeMon3(buf, h, 'expansion', resolver);
-    pushMon(m && m.nat ? m : null);
+  for (const m of scanSoulgoldParty(buf, byLogical, storeSectors, resolver, rates)) pushMon(m);
+  return out;
+}
+// count-anchored party scan over the newest non-storage sectors (skipSectors);
+// separated for testability — see scanSoulgold above for why checksums are useless here
+function scanSoulgoldParty(buf, byLogical, skipSectors, resolver, rates) {
+  const SECTOR = 4096, DATA = 3968;
+  const out = [];
+  const recOk = o => {
+    if (o + 96 > buf.length) return false;
+    if (u32(buf, o) === 0) return false;
+    if ((buf[o + 0x13] & 0x02) === 0) return false;
+    const raw = u16(buf, o + 0x20) & 0x7FF;
+    if (!raw) return false;
+    const nat = resolver.resolve(raw);
+    if (!nat || nat > 1025) return false;
+    const exp = u32(buf, o + 0x24) & 0xFFFFFF;
+    const level = levelFromExp(exp, rates[nat] || 'medium');
+    if (level < 1 || level > 100 || level !== buf[o + 80]) return false;
+    return true;
+  };
+  for (let k = 0; k <= 4; k++) {
+    const phys = byLogical.get(k);
+    if (phys === undefined || skipSectors.has(phys)) continue;
+    const base = phys * SECTOR;
+    for (let o = base; o + 4 <= base + DATA; o++) {
+      const cnt = u32(buf, o);
+      if (cnt < 1 || cnt > 6) continue;
+      if (o + 4 + cnt * 96 > base + DATA) continue;
+      let okAll = true;
+      for (let s = 0; s < cnt; s++) {
+        if (!recOk(o + 4 + s * 96)) { okAll = false; break; }
+      }
+      if (!okAll) continue;
+      for (let s = 0; s < cnt; s++) {
+        const m = decodePlainBoxMon(buf, o + 4 + s * 96, resolver, rates);
+        if (m) out.push(m);
+      }
+    }
   }
   return out;
 }
@@ -3144,8 +3161,6 @@ function applySavUpdate(e, m) {
   if (m.nature) e.nature = m.nature;
   if (!e.ability && m.ability) e.ability = m.ability;
   if (m.shiny != null) e.shiny = !!m.shiny;
-  if (m.ivs) e.ivs = m.ivs;
-  if (m.evs) e.evs = m.evs;
   e.reachedCap = autoReachedCap(e.level);
   if (evolved) {
     e.avail = e.form ? [e.form] : [];
@@ -3249,7 +3264,7 @@ function renderSavPreview() {
       const rc = autoReachedCap(m.level);
       const fid2 = m.form && FORM_BY_ID.has(m.form) ? m.form : null;
       const availM = fid2 ? [fid2] : (m.avail || []);
-      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: m.ability || null, shiny: !!m.shiny, ivs: m.ivs || null, evs: m.evs || null, srcKey: m.srcKey || null });
+      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: m.ability || null, shiny: !!m.shiny, ivs: null, evs: null, srcKey: m.srcKey || null });
       added++;
     }
     save(); renderAll(); closeModal();
@@ -3310,7 +3325,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v23'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v24'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
