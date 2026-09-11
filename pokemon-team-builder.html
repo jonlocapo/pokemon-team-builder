@@ -353,7 +353,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
             <button onclick="raiseLevel()">Raise +5</button>
           </div>
-          <div class="hint">Left-tail fit while anything can still evolve: unlevelled mons score highest (×1.3 — you place them when they join), any below-target mon fits the tail equally (×1.15), and each level above the target costs more on a log curve toward Lv 100. Teams are credited for a tight cluster at the target padded with differently-levelled lows.</div>
+          <div class="hint">Level mode rates the whole team, not its members: the known levels are fitted against an ideal left-tail ladder (tight cluster at the target + lows spread below) and each is assigned to its best rung. Unlevelled mons are wildcards — free rungs — so a team of fresh catches fits perfectly until you set real levels; overshooting the target costs sharply on the log cost curve.</div>
         </div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
@@ -664,7 +664,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               alpha:1.1, unleveled:1.3, tailFit:1.15, overPen:0.5, tail:30, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, tail:30, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -718,6 +718,7 @@ function mergeSettings(saved) {
     }
   }
   if (out.capStep < 1) out.capStep = def.capStep;
+  for (const k of Object.keys(out.factors)) if (!(k in def.factors)) delete out.factors[k];
   return out;
 }
 linkTab();
@@ -1009,23 +1010,48 @@ function defensiveTypeScore(entry, form) {
 // Level mode: no cap ladder — the target level is where the game is. Mons AHEAD of it
 // are carries (deprioritized, capped at maxAtCap per team); mons BEHIND are catching up
 // and get a priority boost for their XP need (mirror of the freed-boost philosophy).
-function levelFactorOf(entry) {
-  // Left-tail fit model: what matters is the mon's place in the tail, not the exact
-  // distance below the target. Unlevelled mons are the most flexible (you set the
-  // level when they join) → max fit. Anything below the target is left-tail material
-  // → flat fit. At the target a mon is done training (kept as the cluster anchor,
-  // slightly deprioritised). Above the target the cost climbs LOGARITHMICALLY toward
-  // Lv 100 (the maximum), reaching the full overPen there.
+// Level mode gives members NO score multiplier — the level judgement is made once,
+// for the whole team, by the distribution fit in scoreTeam. This only reports the
+// at-cap status (the XP rule) and whether a level is on record.
+function levelStatusOf(entry) {
   const T = state.settings.levelTarget || 1;
-  const F = state.settings.factors;
   const lvl = (typeof entry.level === 'number' && entry.level >= 1 && entry.level <= 100) ? entry.level : null;
-  if (lvl == null) return { f: F.unleveled != null ? F.unleveled : 1.3, atCap: false, freed: 0 };
-  if (lvl < T) return { f: F.tailFit != null ? F.tailFit : 1.15, atCap: false, freed: 0 };
-  if (lvl === T) return { f: 0.95, atCap: true, freed: 0 };
-  const over = lvl - T;
-  const span = Math.max(1, 100 - T);
-  const pen = (F.overPen != null ? F.overPen : 0.5) * (Math.log(1 + over) / Math.log(1 + span));
-  return { f: Math.max(0.3, 0.95 - pen), atCap: true, freed: 0 };
+  return { f: 1, atCap: lvl != null && lvl >= T, freed: 0 };
+}
+// Ideal left-tail ladder (ascending): lows spread below, a tight cluster at the target.
+function levelLadder(n, T) {
+  const k = Math.max(1, Math.round(n / 3));
+  const rungs = [];
+  for (let i = n - k - 1; i >= 0; i--) rungs.push(Math.max(1, Math.round(T * Math.pow(0.6, i + 1))));
+  for (let i = 0; i < k; i++) rungs.push(T);
+  return rungs;
+}
+// per-slot mismatch cost (0 = perfect, 1 = worst), log-shaped and scaled to the target
+function levelSlotCost(lvl, rung, T) {
+  const d = Math.abs(lvl - rung);
+  if (!d) return 0;
+  return Math.min(1, Math.log(1 + d) / Math.log(1 + Math.max(1, T)));
+}
+// maximal fit: assign the KNOWN levels to distinct rungs to minimise total cost
+// (unlevelled mons are wildcards — they take whatever rungs are left, free of charge)
+function levelFitMeanCost(known, rungs, T) {
+  const k = known.length;
+  if (!k) return 0;
+  const ks = known.slice().sort((a, b) => a - b);
+  const n = rungs.length;
+  let best = Infinity;
+  const pick = [];
+  const rec = (start, left) => {
+    if (!left) {
+      let c = 0;
+      for (let i = 0; i < ks.length; i++) c += levelSlotCost(ks[i], rungs[pick[i]], T);
+      if (c < best) best = c;
+      return;
+    }
+    for (let i = start; i <= n - left; i++) { pick.push(i); rec(i + 1, left - 1); pick.pop(); }
+  };
+  rec(0, k);
+  return best / k;
 }
 function capFactorOf(entry) {
   const c = typeof entry.reachedCap === 'number' ? entry.reachedCap : null;
@@ -1149,7 +1175,7 @@ function computeProfiles() {
   };
   for (const e of box) {
     const levelMode = state.settings.mode === 'level';
-    const cap = levelMode ? levelFactorOf(e) : capFactorOf(e);
+    const cap = levelMode ? levelStatusOf(e) : capFactorOf(e);
     const evoStatus = status.get(e.id);
     const mf = evoStatus === 'designated' ? evoMethodFactorOf(e, box) : { f: 1, code: null };
     // shiny: exempt from the done-evolving penalty while it can still evolve —
@@ -1430,31 +1456,16 @@ function scoreTeam(team, profiles) {
   // to do — bulk below target, at most ~2 at/above it. Wide spreads among
   // trainees are fine (high variance low); crowding the top is not.
   if (state.settings.mode === 'level' && picked.some(x => x.prof.evoStatus !== 'terminal')) {
-    // Level shape, no fixed carry count: the good profile is a TIGHT cluster near the
-    // target padded with lows at VARIED levels (long low tail, dense top).
-    //   cluster credit: tops (>= target) close together, only when lows exist to plug
-    //   variety credit: lows spread across different levels, only when tops exist
-    // Both scale with capW = how close the team's top sits to the target, so an
-    // all-low box is neither credited nor punished for a shape it cannot have.
+    // Whole-team distribution fit (the only level judgement in level mode): compare
+    // the KNOWN levels to the ideal left-tail ladder, assigning each to its best
+    // rung. Unlevelled mons are wildcards — free rungs — so they push the fit to
+    // maximum until you set their real level.
     const T = state.settings.levelTarget || 1;
     const known = [];
     for (const x of picked) if (typeof x.t.e.level === 'number' && Number.isFinite(x.t.e.level)) known.push(x.t.e.level);
-    const loN = picked.length - known.filter(l => l >= T).length;
-    parts.capEvo += 4 * Math.min(loN, 4);
-    if (known.length >= 3) {
-      const tops = known.filter(l => l >= T);
-      const lows = known.filter(l => l < T);
-      const capW = Math.max(0, Math.min(1, Math.max(...known) / T));
-      const tail = f.tail != null ? f.tail : 30;
-      if (tops.length >= 2 && lows.length >= 1) {
-        const tight = Math.max(0, 1 - (Math.max(...tops) - Math.min(...tops)) / 6);
-        parts.capEvo += 0.5 * tail * capW * tight;
-      }
-      if (lows.length >= 2 && tops.length >= 1) {
-        const variety = Math.min(1, (Math.max(...lows) - Math.min(...lows)) / 10);
-        parts.capEvo += 0.5 * tail * capW * variety;
-      }
-    }
+    const tail = f.tail != null ? f.tail : 30;
+    const meanCost = levelFitMeanCost(known, levelLadder(picked.length, T), T);
+    parts.capEvo += Math.max(-tail, Math.min(tail, tail * (1 - 2 * meanCost)));
   }
   // passive utility abilities (pickup) credit the whole team
   for (const x of picked) {
@@ -1763,10 +1774,10 @@ function renderSettings() {
     atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    unleveled:'Unlevelled priority ×', tailFit:'Left-tail fit ×', overPen:'Over-target log penalty', tail:'Level shape bonus', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    tail:'Level distribution fit', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
-    unleveled:[1,1.6,0.05], tailFit:[0.8,1.4,0.05], overPen:[0,0.8,0.05], tail:[0,80,5], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
+    tail:[0,80,5], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, flabels[k]);
@@ -1829,7 +1840,7 @@ function renderBox() {
   const levelMode3 = state.settings.mode === 'level';
   summary.appendChild(mk(pv.filter(p => p.atCap).length, levelMode3 ? 'ahead' : 'at cap', 'var(--bad)'));
   summary.appendChild(document.createTextNode(' · '));
-  summary.appendChild(mk(pv.filter(p => p.freedGap > 0 || (levelMode3 && p.capFactor > 1 && !p.atCap)).length, levelMode3 ? 'behind / unlevelled' : 'freed', 'var(--good)'));
+  summary.appendChild(mk(pv.filter(p => p.freedGap > 0 || (levelMode3 && !p.atCap && (p.e.level == null || p.e.level < state.settings.levelTarget))).length, levelMode3 ? 'behind / unlevelled' : 'freed', 'var(--good)'));
   summary.appendChild(document.createTextNode(' · '));
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'designated').length, 'evolving', 'var(--info)'));
   summary.appendChild(document.createTextNode(' · '));
@@ -1922,9 +1933,9 @@ function renderMonCard(e, p) {
   if (e.shiny) chips.appendChild(shinyIcon('Shiny — priority ×' + (state.settings.factors.shiny || 1.1)));
   if (e.alpha) chips.appendChild(alphaIcon('Alpha — priority ×' + (state.settings.factors.alpha || 1.1)));
   if (e.excluded) chips.appendChild(el('span', 'tag excl', 'EXCLUDED'));
-  if (p.atCap) chips.appendChild(el('span', 'tag atcap', (levelMode ? 'AHEAD' : 'AT CAP') + ' ×' + p.capFactor.toFixed(2)));
+  if (p.atCap) chips.appendChild(el('span', 'tag atcap', levelMode ? 'AHEAD' : 'AT CAP ×' + p.capFactor.toFixed(2)));
   if (p.freedGap > 0) chips.appendChild(el('span', 'tag freed', 'FREED ×' + p.capFactor.toFixed(2)));
-  if (levelMode && !p.atCap && p.capFactor > 1) chips.appendChild(el('span', 'tag freed', 'BEHIND ×' + p.capFactor.toFixed(2)));
+  if (levelMode && !p.atCap) chips.appendChild(el('span', 'tag freed', e.level == null ? 'NO LEVEL' : 'BEHIND'));
   if (p.evoStatus === 'designated') {
     const kids = evoChildrenOfEntry(e);
     const kidName = k => (SPECIES_BY_ID.get(k) ? SPECIES_BY_ID.get(k).name : (FORM_BY_ID.get(k) ? FORM_BY_ID.get(k).label : '?')) + (EVO_METHODS[k] ? ' ' + (METHOD_GLYPHS[EVO_METHODS[k]] || '') : '');
@@ -2050,7 +2061,7 @@ function renderTeamCard(r, rank) {
     if (t.e.alpha) sub.appendChild(alphaIcon('Alpha'));
     if (prof.atCap) sub.appendChild(el('span', 'tag atcap', levelMode2 ? 'ahead' : 'AT CAP'));
     if (prof.freedGap > 0) sub.appendChild(el('span', 'tag freed', 'freed'));
-    if (levelMode2 && !prof.atCap && prof.capFactor > 1) sub.appendChild(el('span', 'tag freed', t.e.level == null ? 'no level' : 'behind'));
+    if (levelMode2 && !prof.atCap) sub.appendChild(el('span', 'tag freed', t.e.level == null ? 'no level' : 'behind'));
     if (prof.evoStatus === 'designated') sub.appendChild(el('span', 'tag evo', 'evolving'));
     if (prof.evoStatus === 'terminal') sub.appendChild(el('span', 'tag term', 'done'));
     slot.appendChild(sub);
@@ -3705,7 +3716,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v44'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v45'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
