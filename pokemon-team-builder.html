@@ -56,10 +56,12 @@ input:focus, select:focus, textarea:focus {
 .brand-sub { color: var(--muted); font-weight: 400; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .brand-ver { color: var(--good); font-size: 11px; font-family: var(--mono); background: rgba(82,130,76,.12); border: 1px solid rgba(82,130,76,.4); padding: 1px 6px; border-radius: 4px; }
 .topbar-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.tabbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -2px 0 12px; }
+.tabbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
 .tab-chip { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .tab-chip .tab-x { color: var(--muted); font-size: 12px; line-height: 1; }
 .tab-chip .tab-x:hover { color: var(--bad); }
+.tab-chip .tab-edit { color: var(--muted); font-size: 11px; line-height: 1; }
+.tab-chip .tab-edit:hover { color: var(--accent); }
 .tab-add { cursor: pointer; font-weight: 700; }
 .modechip { cursor: pointer; }
 .menu-wrap { position: relative; }
@@ -280,6 +282,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
+<div class="tabbar" id="tabbar"></div>
 <header class="topbar">
   <div class="brand"><span class="brand-mark">▣</span> Team Builder <span class="brand-sub">dex-progress loadout</span> <span class="brand-ver" id="buildStamp"></span></div>
   <div class="topbar-right">
@@ -299,7 +302,6 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
     <input type="file" id="importFile" accept=".json" style="display:none" onchange="importState(event)">
   </div>
 </header>
-<div class="tabbar" id="tabbar"></div>
 
 <div class="overlay" id="settingsOverlay" style="display:none" onclick="if(event.target===this)closeModal()">
   <div class="modal modal-wide">
@@ -2634,9 +2636,13 @@ function renderTabs() {
   for (const t of state.tabs) {
     const c = el('span', 'chip tab-chip' + (t.id === state.activeId ? ' on' : ''));
     c.appendChild(el('span', null, t.name));
-    c.title = 'Double-click to rename';
+    c.title = 'Click to open · ✎ or double-click to rename';
     c.onclick = () => switchTab(t.id);
     c.ondblclick = () => renameTab(t.id);
+    const edit = el('span', 'tab-edit', '✎');
+    edit.title = 'Rename tab';
+    edit.onclick = ev => { if (ev && ev.stopPropagation) ev.stopPropagation(); renameTab(t.id); };
+    c.appendChild(edit);
     if (state.tabs.length > 1) {
       const x = el('span', 'tab-x', '×');
       x.title = 'Delete tab';
@@ -3454,7 +3460,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v27'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v28'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
