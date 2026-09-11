@@ -1220,17 +1220,13 @@ function computeProfiles() {
     const shinyMult = e.shiny ? (f.shiny || 1.1) : 1;
     const alphaMult = e.alpha ? (f.alpha || 1.1) : 1; // compounds with shiny (1.1 × 1.1)
     const overallMult = abilityDef(e) && abilityDef(e).overall ? abilityDef(e).overall : 1;
-    // shiny line priority: when a same-species / same-evolution-line normal sibling
-    // is in the box, the shiny one takes precedence over it.
-    const lineIds = LINE_BY_SPECIES.get(e.species) || new Set([e.species]);
-    const lineMult = (e.shiny && box.some(o => o.id !== e.id && !o.shiny && lineIds.has(o.species))) ? (f.lineShiny || 1.4) : 1;
     const pot = finalEvoBst(e);
     const curBst = bstOfSpeciesId(e.form ? e.form : e.species);
     const potDelta = Math.max(0, pot - curBst) / 100;
     for (const v of variants) {
       v.potential = pot;
       v.methodCode = mf.code;
-      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * cap.f * evoFactor * overallMult * lineMult;
+      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * cap.f * evoFactor * overallMult;
       v.role = classifyRole(v);
     }
     const best = variants.reduce((a, v) => v.monScore > a.monScore ? v : a, variants[0]);
@@ -1351,8 +1347,19 @@ function scoreTeam(team, profiles) {
   const parts = { stats:0, statBalance:0, typing:0, typeBalance:0, offense:0, capEvo:0 };
   const picked = team.map(t => { const prof = profiles.get(t.e.id); return { t, prof, v: prof.variantFor(t.form) }; });
   const ps = picked.map(x => x.v);
-  // 1. base stats
-  parts.stats = ps.reduce((a, v) => a + v.monScore, 0) / 6;
+  // 1. base stats — the shiny line priority is TEAM context only: a shiny gets its
+  // ×1.4 when a non-shiny same-species/evolution-line TEAMMATE is present, so it can
+  // win that sibling's slot. Never a free bonus over unrelated species, and a sibling
+  // merely sitting in the box does nothing.
+  const statVals = picked.map(x => {
+    let m = x.v.monScore;
+    if (x.t.e.shiny) {
+      const lineIds = LINE_BY_SPECIES.get(x.t.e.species) || new Set([x.t.e.species]);
+      if (picked.some(o => o !== x && !o.t.e.shiny && lineIds.has(o.t.e.species))) m *= (f.lineShiny || 1.4);
+    }
+    return m;
+  });
+  parts.stats = statVals.reduce((a, b) => a + b, 0) / 6;
   // 2. stat balance
   const roles = new Set(ps.map(v => v.role));
   const core = ['Phys','Spec','Mixed','Tank','Fast'].filter(r => roles.has(r)).length;
@@ -3749,7 +3756,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v52'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v53'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
