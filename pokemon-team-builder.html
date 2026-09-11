@@ -494,7 +494,9 @@ const ABILITY_DEFS = {
   'tough-claws':{atk:1.3}, 'strong-jaw':{atk:1.25}, 'iron-fist':{atk:1.2}, 'skill-link':{atk:1.35}, // guaranteed 5-hit multi-strike: big physical payoff
   'mega-launcher':{spa:1.3},
   'adaptability':{power:1.25}, 'neuroforce':{power:1.25}, 'serene-grace':{power:1.2},
-  'tinted-lens':{power:1.2}, 'analytic':{power:1.2}, 'reckless':{power:1.2}, 'water-bubble':{power:1.2,chart:{fire:.5}},
+  'tinted-lens':{power:1.2}, 'analytic':{power:1.2}, 'reckless':{power:1.2},
+  'water-bubble':{power:1.2,chart:{fire:.5},sideTypes:{atk:['water'],spa:['water']},sideMult:1.5}, // water-type: water moves ~2x -> sweepiness x1.5
+  'punk-rock':{power:1.15}, // +30% sound moves, ~half the pool only = 1.15 effective
   'refrigerate':{power:1.2,stabOverride:'ice'}, 'pixilate':{power:1.2,stabOverride:'fairy'},
   'aerilate':{power:1.2,stabOverride:'flying'}, 'galvanize':{power:1.2,stabOverride:'electric'},
   'normalize':{power:1.2,stabOverride:'normal'},
@@ -515,7 +517,7 @@ const ABILITY_DEFS = {
   'poison-heal':{hp:1.35}, 'disguise':{hp:1.2}, 'natural-cure':{hp:1.15}, 'shed-skin':{hp:1.1}, 'ripen':{bulk:1.05},
   'rock-head':{atk:1.2}, // Double-Edge / Flare Blitz for free over the weaker alternatives
   'ice-face':{hp:1.15}, 'thick-fat':{chart:{fire:.5,ice:.5}}, // chart-only: halved fire/ice damage
-  'fur-coat':{defFn:b=>Math.min(4.5,2+72/b)*b}, 'ice-scales':{spd:1.8},
+  'fur-coat':{defFn:b=>Math.min(4.5,2+72/b)*b}, 'ice-scales':{spdFn:b=>Math.min(4.5,2+72/b)*b},
   'filter':{bulk:1.15}, 'solid-rock':{bulk:1.15}, 'prism-armor':{bulk:1.15},
   'intimidate':{def:1.3}, 'unaware':{bulk:1.15}, 'fluffy':{defFn:b=>Math.min(4.5,2+72/b)*b,chart:{fire:2}},
   'dry-skin':{hp:1.1,chart:{water:0,fire:1.25}},
@@ -821,6 +823,7 @@ function realStatsOf(entry, form) {
     if (ab.hp) base[0] = Math.round(base[0] * ab.hp);
     if (ab.def) base[2] = Math.round(base[2] * ab.def);
     if (ab.spd) base[4] = Math.round(base[4] * ab.spd);
+    if (ab.spdFn) base[4] = Math.round(ab.spdFn(base[4]));
     if (ab.spe) base[5] = Math.round(base[5] * ab.spe);
   }
   const L = Math.max(1, Math.min(100, entry.level || 1));
@@ -855,6 +858,7 @@ function effectiveStats(entry, form) {
     if (ab.hp) base[0] = Math.round(base[0] * ab.hp);
     if (ab.def) base[2] = Math.round(base[2] * ab.def);
     if (ab.spd) base[4] = Math.round(base[4] * ab.spd);
+    if (ab.spdFn) base[4] = Math.round(ab.spdFn(base[4]));
     if (ab.spe) base[5] = Math.round(base[5] * ab.spe);
   }
   return base;
@@ -1013,7 +1017,7 @@ function computeProfiles() {
     // BSR = the classic 420-centered overall rating. power-multiplier abilities
     // (sheer force, …) scale the sweeping axes.
     const typesNow = typesOf(e, form);
-    const sideCond = (side) => (ab && ab.sideTypes && ab.sideTypes[side] && ab.sideTypes[side].some(t => typesNow.includes(t))) ? 1.15 : 1;
+    const sideCond = (side) => (ab && ab.sideTypes && ab.sideTypes[side] && ab.sideTypes[side].some(t => typesNow.includes(t))) ? (ab.sideMult || 1.15) : 1;
     const atkMult = (ab && ab.atk ? ab.atk : (ab && ab.power ? ab.power : 1)) * sideCond('atk');
     const spaMult = (ab && ab.spa ? ab.spa : (ab && ab.power ? ab.power : 1)) * sideCond('spa');
     const hp2 = 2 * st[0] + 141;
@@ -2150,13 +2154,14 @@ function entryEditorFields(body, entry, after) {
       if (def.hp) bits.push('HP ×' + def.hp);
       if (def.def) bits.push('Def ×' + def.def);
       if (def.spd) bits.push('SpD ×' + def.spd);
+      if (def.spdFn) bits.push('SpD formula (≈2×, more for low base)');
       if (def.spe) bits.push('Spe ×' + def.spe);
       if (def.bulk) bits.push('bulk ×' + def.bulk);
       if (def.chart) bits.push('type chart: ' + Object.entries(def.chart).map(([t, m]) => t + ' ×' + m).join(', '));
       if (def.stabOverride) bits.push('STAB → ' + def.stabOverride);
       if (def.coverage) bits.push('ignores ' + [...new Set(Object.values(def.coverage).flat())].join(', ') + ' immunity');
       if (def.utility) bits.push('team utility +' + def.utility);
-      if (def.sideTypes) bits.push('side/type conditional ×1.15: ' + Object.entries(def.sideTypes).map(([s, ts]) => s + ':' + ts.join('/')).join(' '));
+      if (def.sideTypes) bits.push('side/type conditional ×' + (def.sideMult || 1.15) + ': ' + Object.entries(def.sideTypes).map(([s, ts]) => s + ':' + ts.join('/')).join(' '));
       if (def.wonderGuard) bits.push('only super-effective hits land (chart)');
       if (def.overall) bits.push('overall ×' + def.overall);
       if (def.setsWeather) bits.push('sets ' + def.setsWeather + ' (activates weather effects while building)');
@@ -2328,6 +2333,7 @@ function abilityNote(a) {
   if (def.hp) bits.push('HP×' + def.hp);
   if (def.def) bits.push('Def×' + def.def);
   if (def.spd) bits.push('SpD×' + def.spd);
+  if (def.spdFn) bits.push('SpD×~2');
   if (def.spe) bits.push('Spe×' + def.spe);
   if (def.bulk) bits.push('bulk×' + def.bulk);
   if (def.chart) bits.push('chart');
@@ -3448,7 +3454,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v26'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v27'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
