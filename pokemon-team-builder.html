@@ -1472,7 +1472,7 @@ function scoreTeam(team, profiles) {
   // level mode: right-tailed training shape while the team still has evolving
   // to do — bulk below target, at most ~2 at/above it. Wide spreads among
   // trainees are fine (high variance low); crowding the top is not.
-  if (state.settings.mode === 'level' && picked.some(x => x.prof.evoStatus !== 'terminal')) {
+  if (state.settings.mode === 'level') {
     // Whole-team distribution fit (the only level judgement in level mode). fit is a
     // parameter in [0,1]: 1 = maximal fit — either a team of unlevelled wildcards or
     // one whose levels sit (near) exactly on the ideal ladder rungs. Each known level
@@ -3736,7 +3736,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v49'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v50'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
