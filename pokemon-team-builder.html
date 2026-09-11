@@ -474,6 +474,7 @@ const NATURES = {
   calm:{up:'spd',down:'atk'}, gentle:{up:'spd',down:'def'}, sassy:{up:'spd',down:'spe'}, careful:{up:'spd',down:'spa'}, quirky:{},
 };
 const NATURE_NAMES = Object.keys(NATURES);
+const STAT_LABEL = { hp:'HP', atk:'Atk', def:'Def', spa:'SpA', spd:'SpD', spe:'Spe' };
 
 // ── ability multipliers ───────────────────────────────────────────
 // def keys:
@@ -2086,7 +2087,7 @@ function entryEditorFields(body, entry, after) {
     const o = document.createElement('option');
     o.value = n;
     const nat = NATURES[n];
-    o.textContent = n[0].toUpperCase() + n.slice(1) + (nat.up ? ' (+' + nat.up + ' −' + nat.down + ')' : ' (neutral)');
+    o.textContent = n[0].toUpperCase() + n.slice(1) + (nat.up ? ' (+' + STAT_LABEL[nat.up] + ' −' + STAT_LABEL[nat.down] + ')' : ' (neutral)');
     nsel.appendChild(o);
   }
   nsel.value = e.nature || '';
@@ -2436,7 +2437,9 @@ function renderPendingAdd() {
   nSel.appendChild(noneN);
   for (const n of NATURE_NAMES) {
     const o = document.createElement('option');
-    o.value = n; o.textContent = n[0].toUpperCase() + n.slice(1);
+    const nat = NATURES[n];
+    o.value = n;
+    o.textContent = n[0].toUpperCase() + n.slice(1) + (nat.up ? ' (+' + STAT_LABEL[nat.up] + ' \u2212' + STAT_LABEL[nat.down] + ')' : ' (neutral)');
     nSel.appendChild(o);
   }
   nSel.value = e.nature || '';
@@ -3460,7 +3463,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v28'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v29'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
