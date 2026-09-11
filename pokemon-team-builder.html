@@ -344,7 +344,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
             <button onclick="raiseLevel()">Raise +5</button>
           </div>
-          <div class="hint">Mons AHEAD of the target are carries (≤2, ×0.9); mons BEHIND it are catching up (up to ×1.2). Teams skew young while anything can still evolve: trainees are bonused, crowding the top is penalized — wide spreads among low mons are fine.</div>
+          <div class="hint">Mons AHEAD of the target are carries (≤2, ×0.9 and falling per extra level, floor ×0.5); mons BEHIND it are catching up (up to ×1.2). Teams skew young while anything can still evolve: trainees are bonused, crowding the top is penalized — wide spreads among low mons are fine.</div>
         </div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
@@ -928,12 +928,14 @@ function defensiveTypeScore(entry, form) {
 function levelFactorOf(entry) {
   // training model: mons BELOW the target still have training ahead — worth more.
   // AT the target they are done (no progress left): worth less, and they count as
-  // at-cap for the team rule. Ahead (over-leveled) is worth least.
+  // at-cap for the team rule. Above the target the penalty grows with the overshoot:
+  // ×0.9 at +1, −0.03 per extra level, floor ×0.5.
   const T = state.settings.levelTarget || 1;
   const lvl = entry.level == null ? null : entry.level;
   if (lvl == null) return { f: 1.0, atCap: false, freed: 0 };
   if (lvl < T) return { f: Math.min(1.2, 1 + 0.2 * ((T - lvl) / 10)), atCap: false, freed: 0 };
-  return { f: lvl === T ? 0.95 : 0.9, atCap: true, freed: 0 };
+  if (lvl === T) return { f: 0.95, atCap: true, freed: 0 };
+  return { f: Math.max(0.5, 0.9 - 0.03 * (lvl - T - 1)), atCap: true, freed: 0 };
 }
 function capFactorOf(entry) {
   const c = entry.reachedCap;
@@ -3544,7 +3546,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v31'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v32'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
