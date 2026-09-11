@@ -353,7 +353,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
             <button onclick="raiseLevel()">Raise +5</button>
           </div>
-          <div class="hint">Level mode rates the whole team, not its members: the known levels are fitted against an ideal left-tail ladder (tight cluster at the target + lows spread below) and each is assigned to its best rung. Unlevelled mons are wildcards — free rungs — so a team of fresh catches fits perfectly until you set real levels; overshooting the target costs sharply on the log cost curve.</div>
+          <div class="hint">Level mode rates the whole team, not its members. The ideal ladder runs from Lv1 (the left tail always reaches the bottom) up through natural variance to a low-variance cluster at the target; levels above it are the right-most tail and are penalised for poor fit, up to Lv100. Fit is a 0–1 parameter: 1 for a team of unlevelled fresh catches (wildcards) or one sitting almost exactly on the ladder. The awarded points are the fit bonus scaled by the fit.</div>
         </div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
@@ -1018,11 +1018,25 @@ function levelStatusOf(entry) {
   const lvl = (typeof entry.level === 'number' && entry.level >= 1 && entry.level <= 100) ? entry.level : null;
   return { f: 1, atCap: lvl != null && lvl >= T, freed: 0 };
 }
-// Ideal left-tail ladder (ascending): lows spread below, a tight cluster at the target.
+// Ideal left-tail ladder (ascending): the tail ALWAYS reaches Lv1 and spreads with
+// natural (geometric) variance up to the low-variance cluster sitting at ~target.
+// The right-most tail is above the target — those levels fit no rung and are
+// penalised, up to Lv100.
 function levelLadder(n, T) {
-  const k = Math.max(1, Math.round(n / 3));
+  const k = Math.max(1, Math.round(n / 3));      // top cluster size (no data yet)
+  const m = Math.max(0, n - k);                  // tail slots
   const rungs = [];
-  for (let i = n - k - 1; i >= 0; i--) rungs.push(Math.max(1, Math.round(T * Math.pow(0.6, i + 1))));
+  if (m === 1) rungs.push(1);
+  else if (m > 1) {
+    const hi = Math.max(2, Math.round(T * 0.6)); // highest low rung, just under the cluster
+    const top = Math.max(1, T - 1);
+    for (let j = 0; j < m; j++) {
+      const t = j / (m - 1);
+      let r = Math.round(Math.exp(Math.log(hi) * t)); // geometric 1 -> hi
+      if (j) r = Math.max(r, rungs[j - 1] + (rungs[j - 1] < top ? 1 : 0));
+      rungs.push(Math.max(1, Math.min(r, top)));
+    }
+  }
   for (let i = 0; i < k; i++) rungs.push(T);
   return rungs;
 }
@@ -1456,16 +1470,19 @@ function scoreTeam(team, profiles) {
   // to do — bulk below target, at most ~2 at/above it. Wide spreads among
   // trainees are fine (high variance low); crowding the top is not.
   if (state.settings.mode === 'level' && picked.some(x => x.prof.evoStatus !== 'terminal')) {
-    // Whole-team distribution fit (the only level judgement in level mode): compare
-    // the KNOWN levels to the ideal left-tail ladder, assigning each to its best
-    // rung. Unlevelled mons are wildcards — free rungs — so they push the fit to
-    // maximum until you set their real level.
+    // Whole-team distribution fit (the only level judgement in level mode). fit is a
+    // parameter in [0,1]: 1 = maximal fit — either a team of unlevelled wildcards or
+    // one whose levels sit (near) exactly on the ideal ladder rungs. Each known level
+    // is assigned to its best rung; unlevelled mons take the leftover rungs for free.
+    // The awarded score is the fit-bonus parameter scaled by (2*fit - 1): +bonus at
+    // maximal fit, -bonus at worst fit.
     const T = state.settings.levelTarget || 1;
     const known = [];
     for (const x of picked) if (typeof x.t.e.level === 'number' && Number.isFinite(x.t.e.level)) known.push(x.t.e.level);
     const tail = f.tail != null ? f.tail : 30;
     const meanCost = levelFitMeanCost(known, levelLadder(picked.length, T), T);
-    parts.capEvo += Math.max(-tail, Math.min(tail, tail * (1 - 2 * meanCost)));
+    const fit = Math.max(0, Math.min(1, 1 - meanCost));
+    parts.capEvo += Math.max(-tail, Math.min(tail, tail * (2 * fit - 1)));
   }
   // passive utility abilities (pickup) credit the whole team
   for (const x of picked) {
@@ -1774,7 +1791,7 @@ function renderSettings() {
     atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    tail:'Level distribution fit', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    tail:'Max level-fit bonus', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
     tail:[0,80,5], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
@@ -3716,7 +3733,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v45'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v46'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
