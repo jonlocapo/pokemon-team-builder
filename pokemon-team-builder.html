@@ -253,6 +253,10 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .picker-row .pf { color: var(--info); font-size: 10px; display: flex; gap: 2px; }
 .picker-row .addf { color: var(--accent); font-size: 10.5px; border: 1px solid var(--ink2); border-radius: 4px; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
 .picker-count { font-size: 11px; color: var(--muted); padding: 0 16px 6px; font-family: var(--hand); }
+.picker-filters { display: flex; gap: 4px; padding: 0 10px 6px; }
+.picker-row .pk-status { font-size: 10.5px; font-family: var(--hand); white-space: nowrap; }
+.picker-row .pk-status.new { color: var(--accent); }
+.picker-row .pk-status.in { color: var(--good); }
 
 .pending-card { margin: 2px 0 0; }
   .pending-card .field { margin-bottom: 6px; }
@@ -374,9 +378,10 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   <section class="pane pane-add">
     <div class="pane-head">Add Pokémon</div>
     <div class="picker-search-wrap">
-      <input type="text" id="pickerSearch" placeholder="Search species…" oninput="openPickerList(); renderPicker()" onfocus="openPickerList()" onblur="closePickerListDeferred()" autocomplete="off" spellcheck="false">
+      <input type="text" id="pickerSearch" placeholder="Search species…" oninput="openPickerList(); renderPicker()" onfocus="openPickerList()" onblur="closePickerListDeferred()" onkeydown="pickerKey(event)" autocomplete="off" spellcheck="false">
       <div class="picker-wrap" id="pickerWrap" style="display:none">
         <div class="picker-count" id="pickerCount"></div>
+        <div class="picker-filters" id="pickerFilters"></div>
         <div class="picker-list pane-add-list" id="pickerList"></div>
       </div>
     </div>
@@ -2349,15 +2354,54 @@ function abilityNote(a) {
 // ══════════════════════════════════════════════════════════════════
 let pendingSpecies = null;   // species id selected in the add pane, waiting for options
 let pendingForm = null;       // form id chosen via the pending Form select
+let pickerFilters = { hideBox: false, evolvable: false };
+let pickerCursor = 0;         // keyboard cursor into the filtered rows
+let pickerVisible = [];       // row actions, in render order
+let pickerLastQ = null;
 function openPicker() { renderPicker(); }
+function boxHasSpecies(sp) {
+  return sp.sep ? state.box.some(b => b.species === sp.baseId && b.form === sp.id)
+                : state.box.some(b => b.species === sp.id);
+}
+function pickerKey(ev) {
+  if (!ev || !ev.key) return;
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    if (ev.preventDefault) ev.preventDefault();
+    if (!pickerOpen) { pickerOpen = true; syncPickerList(); }
+    if (!pickerVisible.length) return;
+    pickerCursor = Math.max(0, Math.min(pickerVisible.length - 1, pickerCursor + (ev.key === 'ArrowDown' ? 1 : -1)));
+    renderPicker();
+  } else if (ev.key === 'Enter') {
+    const fn = pickerVisible[pickerCursor];
+    if (fn) { if (ev.preventDefault) ev.preventDefault(); fn(); }
+  } else if (ev.key === 'Escape') {
+    const inp = document.getElementById('pickerSearch');
+    if (inp) inp.value = '';
+    pickerOpen = false; syncPickerList();
+  }
+}
 function renderPicker() {
   syncPickerList();
   const q = (document.getElementById('pickerSearch').value || '').toLowerCase();
   const list = document.getElementById('pickerList');
   const count = document.getElementById('pickerCount');
+  const filters = document.getElementById('pickerFilters');
   list.innerHTML = '';
+  if (filters) filters.innerHTML = '';
   // pending-add block with the options baked in (level, nature, shiny, form)
   renderPendingAdd();
+  if (q !== pickerLastQ) { pickerLastQ = q; pickerCursor = 0; }
+  pickerVisible = [];
+  if (filters) {
+    const mkF = (key, label) => {
+      const c = el('span', 'chip small' + (pickerFilters[key] ? ' on' : ''), label);
+      c.onmousedown = ev => { if (ev) ev.preventDefault(); };
+      c.onclick = () => { pickerFilters[key] = !pickerFilters[key]; renderPicker(); };
+      return c;
+    };
+    filters.appendChild(mkF('hideBox', 'hide in box'));
+    filters.appendChild(mkF('evolvable', 'can still evolve'));
+  }
   let found = 0;
   const separateRows = DEX_DATA.forms.filter(f => isSeparateForm(FORM_BY_ID.get(f[0]))).map(f => {
     const ff = FORM_BY_ID.get(f[0]);
@@ -2367,15 +2411,21 @@ function renderPicker() {
   for (const sp of allRows) {
     const name = sp.name.toLowerCase();
     if (q && !name.includes(q) && !sp.types.some(t => t.includes(q)) && !String(sp.baseId).includes(q)) continue;
+    const inBox = boxHasSpecies(sp);
+    const kids = sp.sep ? evoChildrenOf(sp.id, formVariantOfId(sp.id)) : evoChildrenOf(sp.id, '');
+    if (pickerFilters.hideBox && inBox) continue;
+    if (pickerFilters.evolvable && !kids.length) continue;
+    const idx = pickerVisible.length;
     found++;
-    const row = el('div', 'picker-row' + (pendingSpecies === sp.id && !pendingForm ? ' sel' : ''));
+    const row = el('div', 'picker-row' + (idx === pickerCursor ? ' sel' : ''));
     row.appendChild(el('span', 'pd', '#' + String(sp.baseId).padStart(3, '0')));
     row.appendChild(el('span', 'pn', sp.name));
     const tb = el('span', 'pf');
     for (const t of sp.types) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
+    row.appendChild(el('span', 'pk-status ' + (inBox ? 'in' : 'new'), inBox ? 'in box \u2713' : '\uff0b new'));
     row.onmousedown = ev => { if (ev) ev.preventDefault(); clearTimeout(pickerBlurTimer); };
-    row.onclick = () => {
+    const action = () => {
       if (sp.sep) {
         // regional / caught-as forms are their OWN Pokémon: species = base id, form = region
         pendingSpecies = sp.baseId; pendingForm = sp.id;
@@ -2386,9 +2436,12 @@ function renderPicker() {
       }
       pickerOpen = false; syncPickerList(); renderPicker();
     };
+    row.onclick = action;
+    pickerVisible.push(action);
     list.appendChild(row);
   }
-  count.textContent = found + ' entries';
+  if (pickerCursor >= pickerVisible.length) pickerCursor = Math.max(0, pickerVisible.length - 1);
+  count.textContent = found + ' entries' + ((pickerFilters.hideBox || pickerFilters.evolvable) ? ' (filtered)' : '');
 }
 function renderPendingAdd() {
   const holder = document.getElementById('pendingAdd');
@@ -2437,9 +2490,9 @@ function renderPendingAdd() {
   nSel.appendChild(noneN);
   for (const n of NATURE_NAMES) {
     const o = document.createElement('option');
-    const nat = NATURES[n];
     o.value = n;
-    o.textContent = n[0].toUpperCase() + n.slice(1) + (nat.up ? ' (+' + STAT_LABEL[nat.up] + ' \u2212' + STAT_LABEL[nat.down] + ')' : ' (neutral)');
+    // plain names: the live deltas below the stats spell the effect out
+    o.textContent = n[0].toUpperCase() + n.slice(1);
     nSel.appendChild(o);
   }
   nSel.value = e.nature || '';
@@ -2468,6 +2521,9 @@ function renderPendingAdd() {
   const stGrid = el('div', 'stat-preview');
   const stLbl = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
   const base = sp ? (e.statsOverride || statsOf(e)).slice() : [0, 0, 0, 0, 0, 0];
+  // live deltas: effective (nature/ability applied) vs the same mon with a neutral nature
+  const stEff = sp ? effectiveStats(e) : null;
+  const stNeu = sp ? effectiveStats(Object.assign({}, e, { nature: null })) : null;
   for (let i = 0; i < 6; i++) {
     const cell = el('div', 'sp-stat');
     cell.appendChild(el('span', null, stLbl[i]));
@@ -2483,6 +2539,10 @@ function renderPendingAdd() {
       };
     } else { inp.disabled = true; inp.placeholder = '—'; }
     cell.appendChild(inp);
+    if (sp) {
+      const d = stEff[i] - stNeu[i];
+      if (d) cell.appendChild(el('span', 'delta ' + (d > 0 ? 'up' : 'down'), (d > 0 ? '+' : '') + d));
+    }
     stGrid.appendChild(cell);
   }
   stRow.appendChild(stGrid);
@@ -3463,7 +3523,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v29'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v30'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
