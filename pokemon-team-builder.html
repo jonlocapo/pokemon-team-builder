@@ -1523,7 +1523,7 @@ function scoreTeam(team, profiles) {
 //  Individuals are (entry, form) variants; at most one variant per entry,
 //  and at most one mega per team (hard constraint).
 // ══════════════════════════════════════════════════════════════════
-function searchTeams() {
+function searchTeamsHeuristic() {
   const box = state.box.filter(e => !e.excluded), n = box.length;
   if (n === 0) return [];
   const profiles = computeProfiles();
@@ -1708,6 +1708,183 @@ function searchTeams() {
     if (out.length >= 5) break;
   }
   return out;
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  EXACT SEARCH: branch & bound over variants (pseudo-Boolean style)
+//  scoreTeam stays the single source of truth; the bounds come from the
+//  score's own saturating terms (count caps, per-type maxima, penalty
+//  floors). Seeded with the heuristic's best team as the incumbent, so
+//  the answer is provably optimal whenever the node budget isn't hit.
+//  Small pools are searched exhaustively; large ones get a shortlist of
+//  top-score mons + per-type attackers/defenders + role champions.
+// ══════════════════════════════════════════════════════════════════
+function searchExactTeams(opts) {
+  const o = opts || {};
+  const nodeBudget = o.nodeBudget != null ? o.nodeBudget : 400000;
+  const deadline = o.deadline || Infinity;
+  const box = state.box.filter(e => !e.excluded);
+  const n = box.length;
+  if (n <= 6) return null;                       // small-box path is already exact
+  const profiles = computeProfiles();
+  const f = state.settings.factors, W = state.settings.weights;
+  const pinned = box.filter(e => e.pinned);
+  if (pinned.length > 6) return null;            // heuristic handles that
+  const targetSize = Math.min(6, n);
+  const enforceTermCap = box.some(e => !profiles.get(e.id).termCountable);
+  const termCap = f.maxTerminal != null ? f.maxTerminal : 2;
+  const ROLES = ['Phys', 'Spec', 'Tank', 'Fast', 'Mixed'];
+
+  // candidate pool: every variant of every entry (fields precomputed for the bound)
+  const all = [];
+  for (const e of box) {
+    const prof = profiles.get(e.id);
+    const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')];
+    for (const v of prof.variants) all.push({
+      e, prof, v, key: identKey({ e, form: v.form }), util: (ab && ab.utility) || 0,
+      stat: v.monScore, ts: v.typeScore, off: v.offBestArr, ax: [v.PS, v.SS, v.PT, v.ST], roleIdx: ROLES.indexOf(v.role),
+    });
+  }
+  // shortlist
+  const keep = new Map();
+  const add = c => { const k = c.e.id + '|' + (c.v.form || ''); if (!keep.has(k)) keep.set(k, c); };
+  if (all.length <= 90) all.forEach(add);        // small pool: exhaustive
+  else {
+    all.slice().sort((a, b) => b.stat - a.stat).slice(0, 18).forEach(add);
+    for (let t = 0; t < 18; t++) {
+      let ba = null, bd = null;
+      for (const c of all) {
+        if (!ba || c.off[t] > ba.off[t]) ba = c;
+        if (!bd || c.v.defM[t] < bd.v.defM[t]) bd = c;
+      }
+      if (ba) add(ba);
+      if (bd) add(bd);
+    }
+    for (const role of ROLES) { const c = all.find(x => x.v.role === role); if (c) add(c); }
+    for (const c of all) if (c.e.pinned) add(c);
+  }
+  const byEntry = new Map();
+  for (const c of keep.values()) { if (!byEntry.has(c.e.id)) byEntry.set(c.e.id, []); byEntry.get(c.e.id).push(c); }
+  const entries = [...byEntry.values()].map(vars => {
+    vars.sort((a, b) => b.stat - a.stat);
+    return { vars, top: vars[0].stat, forced: !!vars[0].e.pinned };
+  }).sort((a, b) => (b.forced ? 1 : 0) - (a.forced ? 1 : 0) || b.top - a.top);
+  const E = entries.length;
+  if (E < targetSize) return null;
+
+  // suffix maxima / sorted suffixes for O(1)-ish bounds
+  const sufOff = [], sufAxis = [], sufRole = [], sufStats = [], sufType = [], sufUtil = [];
+  sufOff[E] = new Array(18).fill(0); sufAxis[E] = [0, 0, 0, 0]; sufRole[E] = 0;
+  sufStats[E] = []; sufType[E] = []; sufUtil[E] = [];
+  for (let i = E - 1; i >= 0; i--) {
+    sufOff[i] = sufOff[i + 1].slice(); sufAxis[i] = sufAxis[i + 1].slice(); sufRole[i] = sufRole[i + 1];
+    sufStats[i] = sufStats[i + 1].slice(); sufType[i] = sufType[i + 1].slice(); sufUtil[i] = sufUtil[i + 1].slice();
+    for (const c of entries[i].vars) {
+      for (let t = 0; t < 18; t++) if (c.off[t] > sufOff[i][t]) sufOff[i][t] = c.off[t];
+      for (let a = 0; a < 4; a++) if (c.ax[a] > sufAxis[i][a]) sufAxis[i][a] = c.ax[a];
+      if (c.roleIdx >= 0) sufRole[i] |= (1 << c.roleIdx);
+      sufStats[i].push(c.stat); sufType[i].push(c.ts); sufUtil[i].push(c.util);
+    }
+    sufStats[i].sort((a, b) => b - a); sufType[i].sort((a, b) => b - a); sufUtil[i].sort((a, b) => b - a);
+  }
+  const sumTop = (arr, k) => { let t = 0; for (let i = 0; i < k && i < arr.length; i++) t += arr[i]; return t; };
+  const fitPerMonUB = 2 * 2.55 * (f.fit || 4);
+  const popcount = x => { let c = 0; while (x) { x &= x - 1; c++; } return c; };
+
+  // incremental state (keeps the per-node bound to simple maxima/prefix reads)
+  let statsSum = 0, typeSum = 0, utilSum = 0, roleMask = 0, megaUsed = false, termUsed = 0, nodes = 0, aborted = false;
+  const chosenOff = new Array(18).fill(0);
+  const chosenAx = [0, 0, 0, 0];
+  const chosen = [];
+  const identSet = new Set();
+  let best = (o.incumbent && o.incumbent.team) ? { team: o.incumbent.team.map(t => ({ e: t.e, form: t.form })), score: o.incumbent.score } : null;
+  let bestTotal = best ? best.score.total : -Infinity;
+
+  const bound = (idx, free) => {
+    const statsUB = (statsSum + sumTop(sufStats[idx], free)) / 6;
+    let off = 0;
+    for (let t = 0; t < 18; t++) {
+      const bv = chosenOff[t] > sufOff[idx][t] ? chosenOff[t] : sufOff[idx][t];
+      off += bv === 4 ? 3 : bv === 2 ? 2 : bv === 1 ? 0.2 : bv === 0.5 ? 0 : -0.5;
+    }
+    const roleUB = Math.min(5, popcount(sufRole[idx] | roleMask)) * f.archetype;
+    let axUB = 0;
+    for (let a = 0; a < 4; a++) {
+      const bv = chosenAx[a] > sufAxis[idx][a] ? chosenAx[a] : sufAxis[idx][a];
+      axUB += f.archetype * Math.min(1, bv / 95);
+    }
+    const sbUB = roleUB + axUB + 6 * fitPerMonUB;
+    const typingUB = (typeSum + sumTop(sufType[idx], free)) / 2.5 + 39.6 + 36;
+    const capUB = (f.tail != null ? f.tail : 30) + utilSum + sumTop(sufUtil[idx], free);
+    return statsUB * (W.stats / 100) + sbUB * (W.statBalance / 100) + typingUB * (W.typing / 100)
+      + off * (W.offense / 100) + capUB * (W.capEvo / 100);
+  };
+  const dfs = (idx, free) => {
+    if (aborted) return;
+    if (++nodes > nodeBudget) { aborted = true; return; }
+    if ((nodes & 511) === 0 && Date.now() > deadline) { aborted = true; return; }
+    if (free === 0) {
+      const team = chosen.map(c => ({ e: c.e, form: c.v.form }));
+      const sc = scoreTeam(team, profiles);
+      if (sc.total > bestTotal) { bestTotal = sc.total; best = { team, score: sc }; }
+      return;
+    }
+    if (idx >= E || E - idx < free) return;
+    if (best && bound(idx, free) <= bestTotal + 1e-9) return;
+    const ent = entries[idx];
+    for (const c of ent.vars) {                     // take first: greedy order seeds a strong incumbent
+      if (identSet.has(c.key)) continue;
+      if (c.v.isMega && megaUsed) continue;
+      if (enforceTermCap && c.prof.termCountable && termUsed >= termCap) continue;
+      const pOff = chosenOff.slice(), pAx = chosenAx.slice(), pRole = roleMask;
+      const pStats = statsSum, pTs = typeSum, pUtil = utilSum, pMega = megaUsed, pTerm = termUsed;
+      chosen.push(c); identSet.add(c.key);
+      statsSum += c.stat; typeSum += c.ts; utilSum += c.util;
+      for (let t = 0; t < 18; t++) if (c.off[t] > chosenOff[t]) chosenOff[t] = c.off[t];
+      for (let a = 0; a < 4; a++) if (c.ax[a] > chosenAx[a]) chosenAx[a] = c.ax[a];
+      if (c.roleIdx >= 0) roleMask |= (1 << c.roleIdx);
+      if (c.v.isMega) megaUsed = true;
+      const wasTerm = c.prof.termCountable;
+      if (wasTerm) termUsed++;
+      dfs(idx + 1, free - 1);
+      chosen.pop(); identSet.delete(c.key);
+      for (let t = 0; t < 18; t++) chosenOff[t] = pOff[t];
+      for (let a = 0; a < 4; a++) chosenAx[a] = pAx[a];
+      roleMask = pRole; statsSum = pStats; typeSum = pTs; utilSum = pUtil; megaUsed = pMega; termUsed = pTerm;
+      if (aborted) return;
+    }
+    if (!ent.forced) dfs(idx + 1, free);            // then try skipping it
+  };
+  dfs(0, targetSize);
+  if (!best) return null;
+  return { best, exact: !aborted, nodes, entries: E, cands: all.length };
+}
+function teamKeyOf(team) { return team.map(t => t.e.id + ':' + (t.form || 'base')).sort().join(','); }
+function searchTeams() {
+  // small pools: exact first — provably optimal and usually FASTER than sampling
+  const nEnt = state.box.filter(e => !e.excluded).length;
+  if (nEnt > 6 && nEnt <= 20) {
+    const exFirst = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + 1500 });
+    if (exFirst && exFirst.exact) return [exFirst.best];
+  }
+  const t0 = Date.now();
+  const heur = searchTeamsHeuristic();
+  const heurMs = Date.now() - t0;
+  // bigger pools: use the heuristic as the incumbent, then spend up to its own runtime
+  // proving/improving with branch & bound (keeps the whole search inside ~2x)
+  const ex = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + Math.max(120, heurMs), incumbent: heur.length ? heur[0] : null });
+  if (ex && ex.best && (!heur.length || ex.best.score.total > heur[0].score.total + 1e-9)) {
+    const out = [ex.best];
+    const seen = new Set([teamKeyOf(ex.best.team)]);
+    for (const c of heur) {
+      const k = teamKeyOf(c.team);
+      if (seen.has(k)) continue;
+      seen.add(k); out.push(c);
+      if (out.length >= 5) break;
+    }
+    return out;
+  }
+  return heur;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -3756,7 +3933,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v53'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v55'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
