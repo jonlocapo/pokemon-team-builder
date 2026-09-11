@@ -353,7 +353,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
             <button onclick="raiseLevel()">Raise +5</button>
           </div>
-          <div class="hint">Level shape while anything can still evolve: credit for a tight cluster at the target padded with low mons at varied levels (the long low tail) — no fixed number of carries, weighted by how close your top sits to the target. Unlevelled mons get fresh-catch priority ×1.3, under-levelled ones up to ×1.2; over-levelled ones ×0.9 and falling, floor ×0.5.</div>
+          <div class="hint">Left-tail fit while anything can still evolve: unlevelled mons score highest (×1.3 — you place them when they join), any below-target mon fits the tail equally (×1.15), and each level above the target costs more on a log curve toward Lv 100. Teams are credited for a tight cluster at the target padded with differently-levelled lows.</div>
         </div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
@@ -664,7 +664,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               alpha:1.1, unleveled:1.3, tail:30, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, unleveled:1.3, tailFit:1.15, overPen:0.5, tail:30, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -1010,21 +1010,22 @@ function defensiveTypeScore(entry, form) {
 // are carries (deprioritized, capped at maxAtCap per team); mons BEHIND are catching up
 // and get a priority boost for their XP need (mirror of the freed-boost philosophy).
 function levelFactorOf(entry) {
-  // training model: mons BELOW the target still have training ahead — worth more.
-  // AT the target they are done (no progress left): worth less, and they count as
-  // at-cap for the team rule. Above the target the penalty grows with the overshoot:
-  // ×0.9 at +1, −0.03 per extra level, floor ×0.5.
+  // Left-tail fit model: what matters is the mon's place in the tail, not the exact
+  // distance below the target. Unlevelled mons are the most flexible (you set the
+  // level when they join) → max fit. Anything below the target is left-tail material
+  // → flat fit. At the target a mon is done training (kept as the cluster anchor,
+  // slightly deprioritised). Above the target the cost climbs LOGARITHMICALLY toward
+  // Lv 100 (the maximum), reaching the full overPen there.
   const T = state.settings.levelTarget || 1;
+  const F = state.settings.factors;
   const lvl = (typeof entry.level === 'number' && entry.level >= 1 && entry.level <= 100) ? entry.level : null;
-  if (lvl == null) {
-    // no level on record: treat as a fresh catch — you'll set the real level once it
-    // joins the team, so prioritise it instead of scoring it neutral
-    const F = state.settings.factors;
-    return { f: F.unleveled != null ? F.unleveled : 1.3, atCap: false, freed: 0 };
-  }
-  if (lvl < T) return { f: Math.min(1.2, 1 + 0.2 * ((T - lvl) / 10)), atCap: false, freed: 0 };
+  if (lvl == null) return { f: F.unleveled != null ? F.unleveled : 1.3, atCap: false, freed: 0 };
+  if (lvl < T) return { f: F.tailFit != null ? F.tailFit : 1.15, atCap: false, freed: 0 };
   if (lvl === T) return { f: 0.95, atCap: true, freed: 0 };
-  return { f: Math.max(0.5, 0.9 - 0.03 * (lvl - T - 1)), atCap: true, freed: 0 };
+  const over = lvl - T;
+  const span = Math.max(1, 100 - T);
+  const pen = (F.overPen != null ? F.overPen : 0.5) * (Math.log(1 + over) / Math.log(1 + span));
+  return { f: Math.max(0.3, 0.95 - pen), atCap: true, freed: 0 };
 }
 function capFactorOf(entry) {
   const c = typeof entry.reachedCap === 'number' ? entry.reachedCap : null;
@@ -1762,10 +1763,10 @@ function renderSettings() {
     atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    unleveled:'Unlevelled priority ×', tail:'Level shape bonus', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    unleveled:'Unlevelled priority ×', tailFit:'Left-tail fit ×', overPen:'Over-target log penalty', tail:'Level shape bonus', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
-    unleveled:[1,1.6,0.05], tail:[0,80,5], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
+    unleveled:[1,1.6,0.05], tailFit:[0.8,1.4,0.05], overPen:[0,0.8,0.05], tail:[0,80,5], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, flabels[k]);
@@ -3704,7 +3705,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v43'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v44'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
