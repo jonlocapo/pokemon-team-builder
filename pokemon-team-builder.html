@@ -652,7 +652,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               alpha:1.1, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, unleveled:1.15, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -958,7 +958,12 @@ function levelFactorOf(entry) {
   // ×0.9 at +1, −0.03 per extra level, floor ×0.5.
   const T = state.settings.levelTarget || 1;
   const lvl = entry.level == null ? null : entry.level;
-  if (lvl == null) return { f: 1.0, atCap: false, freed: 0 };
+  if (lvl == null) {
+    // no level on record: treat as a fresh catch — you'll set the real level once it
+    // joins the team, so prioritise it instead of scoring it neutral
+    const F = state.settings.factors;
+    return { f: F.unleveled != null ? F.unleveled : 1.15, atCap: false, freed: 0 };
+  }
   if (lvl < T) return { f: Math.min(1.2, 1 + 0.2 * ((T - lvl) / 10)), atCap: false, freed: 0 };
   if (lvl === T) return { f: 0.95, atCap: true, freed: 0 };
   return { f: Math.max(0.5, 0.9 - 0.03 * (lvl - T - 1)), atCap: true, freed: 0 };
@@ -1367,7 +1372,7 @@ function scoreTeam(team, profiles) {
   // trainees are fine (high variance low); crowding the top is not.
   if (state.settings.mode === 'level' && picked.some(x => x.prof.evoStatus !== 'terminal')) {
     const T = state.settings.levelTarget || 1;
-    const hiN = picked.filter(x => (x.t.e.level == null ? T : x.t.e.level) >= T).length;
+    const hiN = picked.filter(x => (x.t.e.level == null ? 0 : x.t.e.level) >= T).length;
     const loN = picked.length - hiN;
     if (hiN > 2) parts.capEvo -= 12 * (hiN - 2);
     parts.capEvo += 4 * Math.min(loN, 4);
@@ -1679,10 +1684,10 @@ function renderSettings() {
     atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    unleveled:'Unlevelled priority ×', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
-    maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
+    unleveled:[1,1.5,0.05], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, flabels[k]);
@@ -1745,7 +1750,7 @@ function renderBox() {
   const levelMode3 = state.settings.mode === 'level';
   summary.appendChild(mk(pv.filter(p => p.atCap).length, levelMode3 ? 'ahead' : 'at cap', 'var(--bad)'));
   summary.appendChild(document.createTextNode(' · '));
-  summary.appendChild(mk(pv.filter(p => p.freedGap > 0 || (levelMode3 && p.capFactor > 1 && !p.atCap)).length, levelMode3 ? 'behind' : 'freed', 'var(--good)'));
+  summary.appendChild(mk(pv.filter(p => p.freedGap > 0 || (levelMode3 && p.capFactor > 1 && !p.atCap)).length, levelMode3 ? 'behind / unlevelled' : 'freed', 'var(--good)'));
   summary.appendChild(document.createTextNode(' · '));
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'designated').length, 'evolving', 'var(--info)'));
   summary.appendChild(document.createTextNode(' · '));
@@ -1966,7 +1971,7 @@ function renderTeamCard(r, rank) {
     if (t.e.alpha) sub.appendChild(alphaIcon('Alpha'));
     if (prof.atCap) sub.appendChild(el('span', 'tag atcap', levelMode2 ? 'ahead' : 'AT CAP'));
     if (prof.freedGap > 0) sub.appendChild(el('span', 'tag freed', 'freed'));
-    if (levelMode2 && !prof.atCap && prof.capFactor > 1) sub.appendChild(el('span', 'tag freed', 'behind'));
+    if (levelMode2 && !prof.atCap && prof.capFactor > 1) sub.appendChild(el('span', 'tag freed', t.e.level == null ? 'no level' : 'behind'));
     if (prof.evoStatus === 'designated') sub.appendChild(el('span', 'tag evo', 'evolving'));
     if (prof.evoStatus === 'terminal') sub.appendChild(el('span', 'tag term', 'done'));
     slot.appendChild(sub);
@@ -3622,7 +3627,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v38'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v39'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
