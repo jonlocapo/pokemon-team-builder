@@ -2659,7 +2659,7 @@ function openMassEdit() {
   const tbl = el('table', 'import-result');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['#', 'Name', 'Level', 'Nature', 'Shiny']) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  for (const h of ['#', 'Name', 'Level', 'Nature', 'Shiny', 'Mega']) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
   thead.appendChild(hr); tbl.appendChild(thead);
   const tbody = document.createElement('tbody');
   state.box.forEach((e, i) => {
@@ -2687,6 +2687,27 @@ function openMassEdit() {
     sChip.onclick = () => { e.shiny = !e.shiny; save(); renderAll(); openMassEdit(); };
     tdS.appendChild(sChip);
     tr.appendChild(tdS);
+    // mega tick column: bulk (re)enable/disable this mon's mega form(s)
+    const tdM = document.createElement('td');
+    const megaIds = tickableFormsOf(e.species).filter(f => f.kind === 'mega').map(f => f.id);
+    if (!megaIds.length) { tdM.textContent = '—'; tdM.style.color = 'var(--muted)'; }
+    else {
+      const on = megaIds.some(id => (e.avail || []).includes(id));
+      const mChip = el('span', 'chip' + (on ? ' on' : ''), 'MEGA');
+      mChip.title = on ? 'Mega ticked — click to untick' : 'Mega-capable — click to tick';
+      mChip.onclick = () => {
+        if (on) {
+          e.avail = (e.avail || []).filter(id => !megaIds.includes(id));
+          if (megaIds.includes(e.form)) e.form = null;
+        } else {
+          e.avail = e.avail || [];
+          for (const id of megaIds) if (!e.avail.includes(id)) e.avail.push(id);
+        }
+        save(); renderAll(); openMassEdit();
+      };
+      tdM.appendChild(mChip);
+    }
+    tr.appendChild(tdM);
     tbody.appendChild(tr);
   });
   tbl.appendChild(tbody);
@@ -3558,7 +3579,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v34'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v35'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
