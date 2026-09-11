@@ -353,7 +353,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
             <button onclick="raiseLevel()">Raise +5</button>
           </div>
-          <div class="hint">Right-tailed teams while anything can still evolve: the shape score compares your known levels to a right tail (many low, a few high) and is weighted by how close the top is to the target — no fixed number of carries. Unlevelled mons get fresh-catch priority ×1.3, under-levelled ones up to ×1.2; over-levelled ones score ×0.9 and falling, floor ×0.5.</div>
+          <div class="hint">Level shape while anything can still evolve: credit for a tight cluster at the target padded with low mons at varied levels (the long low tail) — no fixed number of carries, weighted by how close your top sits to the target. Unlevelled mons get fresh-catch priority ×1.3, under-levelled ones up to ×1.2; over-levelled ones ×0.9 and falling, floor ×0.5.</div>
         </div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
@@ -652,7 +652,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               alpha:1.1, unleveled:1.3, tail:40, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, unleveled:1.3, tail:30, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -1371,25 +1371,29 @@ function scoreTeam(team, profiles) {
   // to do — bulk below target, at most ~2 at/above it. Wide spreads among
   // trainees are fine (high variance low); crowding the top is not.
   if (state.settings.mode === 'level' && picked.some(x => x.prof.evoStatus !== 'terminal')) {
-    // Distribution model, no fixed carry count: measure how right-tailed the KNOWN
-    // levels are (mean above median = many low + a few high, normalised by the range)
-    // and weight it by how close the top sits to the cap. A box of Lv1s has no tail
-    // yet and is not punished for it; a top-heavy cluster gets a mild malus.
+    // Level shape, no fixed carry count: the good profile is a TIGHT cluster near the
+    // target padded with lows at VARIED levels (long low tail, dense top).
+    //   cluster credit: tops (>= target) close together, only when lows exist to plug
+    //   variety credit: lows spread across different levels, only when tops exist
+    // Both scale with capW = how close the team's top sits to the target, so an
+    // all-low box is neither credited nor punished for a shape it cannot have.
     const T = state.settings.levelTarget || 1;
     const known = [];
     for (const x of picked) if (x.t.e.level != null) known.push(x.t.e.level);
     const loN = picked.length - known.filter(l => l >= T).length;
     parts.capEvo += 4 * Math.min(loN, 4);
     if (known.length >= 3) {
-      const top = Math.max(...known), range = top - Math.min(...known);
-      if (range >= 2) {
-        const mean = known.reduce((a, b) => a + b, 0) / known.length;
-        const sorted = known.slice().sort((a, b) => a - b);
-        const half = sorted.length / 2;
-        const median = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[half - 1] + sorted[half]) / 2;
-        const skew = (mean - median) / range;                 // + right tail, − top-heavy
-        const capW = Math.max(0, Math.min(1, top / T));       // far below cap: little weight
-        parts.capEvo += (f.tail != null ? f.tail : 40) * skew * capW;
+      const tops = known.filter(l => l >= T);
+      const lows = known.filter(l => l < T);
+      const capW = Math.max(0, Math.min(1, Math.max(...known) / T));
+      const tail = f.tail != null ? f.tail : 30;
+      if (tops.length >= 2 && lows.length >= 1) {
+        const tight = Math.max(0, 1 - (Math.max(...tops) - Math.min(...tops)) / 6);
+        parts.capEvo += 0.5 * tail * capW * tight;
+      }
+      if (lows.length >= 2 && tops.length >= 1) {
+        const variety = Math.min(1, (Math.max(...lows) - Math.min(...lows)) / 10);
+        parts.capEvo += 0.5 * tail * capW * variety;
       }
     }
   }
@@ -1700,7 +1704,7 @@ function renderSettings() {
     atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    unleveled:'Unlevelled priority ×', tail:'Right-tail shape bonus', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    unleveled:'Unlevelled priority ×', tail:'Level shape bonus', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
     unleveled:[1,1.6,0.05], tail:[0,80,5], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
@@ -3643,7 +3647,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v41'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v42'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
