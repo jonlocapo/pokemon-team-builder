@@ -186,6 +186,11 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .tag.abl { background: rgba(74,111,165,.14); color: var(--accent); border-color: var(--accent); }
 .tag.shiny { background: rgba(176,136,42,.22); color: #8a6d1e; border-color: var(--warn); }
 .tag.alpha { background: rgba(181,71,58,.18); color: #8a3d33; border-color: var(--bad); }
+.mega-ico { height: 15px; width: auto; vertical-align: -3px; image-rendering: -webkit-optimize-contrast; }
+.mon-head .mega-ico { margin-left: 1px; }
+.chip.mega-chip { padding: 1px 6px; }
+.chip.mega-chip .mega-ico { height: 13px; vertical-align: -2px; }
+.team-slots .mega-ico { height: 13px; vertical-align: -2px; }
 .tag.excl { background: rgba(87,80,63,.1); color: var(--muted); border-color: var(--ink2); }
 .mon-actions { display: flex; gap: 4px; margin-top: 6px; }
 .mon-actions button { flex: 1; }
@@ -605,6 +610,16 @@ function isSeparateForm(f) {
 }
 function tickableFormsOf(speciesId) {
   return (FORMS_BY_BASE.get(speciesId) || []).filter(f => !isSeparateForm(f));
+}
+// official Mega Evolution symbol (Bulbapedia archive, 56x74 PNG) inlined to keep the app single-file
+const MEGA_ICON = 'data:image/png;base64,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';
+function megaIcon(title) {
+  const img = document.createElement('img');
+  img.className = 'mega-ico';
+  img.src = MEGA_ICON;
+  img.alt = 'Mega';
+  if (title) img.title = title;
+  return img;
 }
 function formChipLabel(f) {
   const a = f.label.indexOf('(');
@@ -1768,11 +1783,15 @@ function renderMonCard(e, p) {
   const head = el('div', 'mon-head');
   head.appendChild(el('span', 'mon-name', dispName(e)));
   const f = formOf(e);
-  if (f && !isSeparateForm(f)) head.appendChild(el('span', 'mon-form', formChipLabel(f)));
-  // capability marker: a mega is ticked but the card currently *displays* another form
-  // (the builder may still deploy it as the mega — the chip alone would hide that)
-  if ((Array.isArray(e.avail) ? e.avail : []).some(a => isMegaFormId(a)) && !(f && isMegaFormId(f.id))) {
-    head.appendChild(el('span', 'tag atcap', 'MEGA'));
+  const megaIds = (Array.isArray(e.avail) ? e.avail : []).filter(a => isMegaFormId(a));
+  const dispMega = f && isMegaFormId(f.id);
+  if (f && !isSeparateForm(f) && !dispMega) head.appendChild(el('span', 'mon-form', formChipLabel(f)));
+  // one consistent icon, whether the card displays the mega or merely has it ticked —
+  // no more "Mega" chip here vs "MEGA" tag there, and the name keeps its width
+  if (dispMega || megaIds.length) {
+    const src = dispMega ? f : FORM_BY_ID.get(megaIds[0]);
+    const extra = !dispMega && megaIds.length > 1 ? ' (+' + (megaIds.length - 1) + ' more)' : '';
+    head.appendChild(megaIcon((src ? src.label : 'Mega') + extra));
   }
   const pinBtn = el('button', 'mon-head-pin' + (e.pinned ? ' on' : ''), e.pinned ? '📌' : '📍');
   pinBtn.title = e.pinned ? 'Unpin' : 'Pin';
@@ -1926,7 +1945,7 @@ function renderTeamCard(r, rank) {
     const sub = el('div', 'slot-sub');
     for (const ty of v.types) sub.appendChild(typeBadge(ty));
     sub.appendChild(el('span', 'role', v.role));
-    if (v.isMega) sub.appendChild(el('span', 'tag atcap', 'MEGA'));
+    if (v.isMega) sub.appendChild(megaIcon(dispName(t.e, v.form)));
     if (t.e.level) sub.appendChild(el('span', null, 'Lv' + t.e.level));
     const levelMode2 = state.settings.mode === 'level';
     if (t.e.shiny) sub.appendChild(el('span', 'tag shiny', 'SHINY'));
@@ -2693,7 +2712,8 @@ function openMassEdit() {
     if (!megaIds.length) { tdM.textContent = '—'; tdM.style.color = 'var(--muted)'; }
     else {
       const on = megaIds.some(id => (e.avail || []).includes(id));
-      const mChip = el('span', 'chip' + (on ? ' on' : ''), 'MEGA');
+      const mChip = el('span', 'chip mega-chip' + (on ? ' on' : ''));
+      mChip.appendChild(megaIcon(on ? 'Mega ticked — click to untick' : 'Mega-capable — click to tick'));
       mChip.title = on ? 'Mega ticked — click to untick' : 'Mega-capable — click to tick';
       mChip.onclick = () => {
         if (on) {
@@ -3579,7 +3599,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v35'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v36'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
