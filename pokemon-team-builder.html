@@ -1769,6 +1769,11 @@ function renderMonCard(e, p) {
   head.appendChild(el('span', 'mon-name', dispName(e)));
   const f = formOf(e);
   if (f && !isSeparateForm(f)) head.appendChild(el('span', 'mon-form', formChipLabel(f)));
+  // capability marker: a mega is ticked but the card currently *displays* another form
+  // (the builder may still deploy it as the mega — the chip alone would hide that)
+  if ((Array.isArray(e.avail) ? e.avail : []).some(a => isMegaFormId(a)) && !(f && isMegaFormId(f.id))) {
+    head.appendChild(el('span', 'tag atcap', 'MEGA'));
+  }
   const pinBtn = el('button', 'mon-head-pin' + (e.pinned ? ' on' : ''), e.pinned ? '📌' : '📍');
   pinBtn.title = e.pinned ? 'Unpin' : 'Pin';
   pinBtn.onclick = () => { e.pinned = !e.pinned; save(); renderAll(); };
@@ -3546,7 +3551,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v32'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v33'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
