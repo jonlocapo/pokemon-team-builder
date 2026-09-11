@@ -353,7 +353,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
             <button onclick="raiseLevel()">Raise +5</button>
           </div>
-          <div class="hint">Level mode rates the whole team, not its members. The ideal ladder runs from Lv1 (the left tail always reaches the bottom) up with t^exp variance to a low-variance cluster at the target; levels above it are the right-most tail and are penalised for poor fit, up to Lv100. Fit is a 0–1 parameter: 1 for a team of unlevelled fresh catches (wildcards) or one sitting almost exactly on the ladder. Awards = fit bonus × (2·fit − 1). Tune the tail length with the Ladder exponent (1 = linear, 1.5 default, 2 = quadratic).</div>
+          <div class="hint">Level mode rates the whole team, not its members. The ideal ladder runs from Lv1 (the left tail always reaches the bottom) up with t^exp variance to a low-variance cluster at the target; levels above it are the right-most tail and are penalised for poor fit, up to Lv100. Fit is a 0–1 parameter: 1 for a team of unlevelled fresh catches (wildcards) or one sitting almost exactly on the ladder. Awards = fit bonus × (2·fit − 1). Mons ABOVE the target also pay a direct over-target fine (full at Lv100) — they need real compensation to earn a slot. Tune the tail with the Ladder exponent, or the fine with Over-target fine.</div>
         </div>
         <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
         <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
@@ -664,7 +664,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               alpha:1.1, tail:30, ladderExp:1.5, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, tail:30, overFine:60, ladderExp:1.5, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -1486,6 +1486,19 @@ function scoreTeam(team, profiles) {
     const meanCost = levelFitMeanCost(known, levelLadder(picked.length, T), T);
     const fit = Math.max(0, Math.min(1, 1 - meanCost));
     parts.capEvo += Math.max(-tail, Math.min(tail, tail * (2 * fit - 1)));
+    // OVER-TARGET FINE: the fit averages a slot cost across the whole team and caps it,
+    // which made a mon a few levels over the target nearly free. Over-levelled mons
+    // now carry a direct fine per member — log-shaped, reaching the full value at Lv100
+    // — so they only make the team if they heavily compensate elsewhere.
+    const overFine = f.overFine != null ? f.overFine : 60;
+    if (overFine) {
+      const span = Math.max(1, 100 - T);
+      for (const x of picked) {
+        const lv = x.t.e.level;
+        if (typeof lv !== 'number' || lv <= T) continue;
+        parts.capEvo -= overFine * (Math.log(1 + lv - T) / Math.log(1 + span));
+      }
+    }
   }
   // passive utility abilities (pickup) credit the whole team
   for (const x of picked) {
@@ -1794,10 +1807,10 @@ function renderSettings() {
     
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    tail:'Max level-fit bonus', ladderExp:'Ladder exponent (↑ = longer tail)', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    tail:'Max level-fit bonus', overFine:'Over-target fine (at Lv100)', ladderExp:'Ladder exponent (↑ = longer tail)', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
-    tail:[0,80,5], ladderExp:[0.5,3,0.1], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
+    tail:[0,80,5], overFine:[0,120,5], ladderExp:[0.5,3,0.1], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, flabels[k]);
@@ -3736,7 +3749,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v51'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v52'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
