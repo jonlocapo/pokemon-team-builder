@@ -56,6 +56,11 @@ input:focus, select:focus, textarea:focus {
 .brand-sub { color: var(--muted); font-weight: 400; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .brand-ver { color: var(--good); font-size: 11px; font-family: var(--mono); background: rgba(82,130,76,.12); border: 1px solid rgba(82,130,76,.4); padding: 1px 6px; border-radius: 4px; }
 .topbar-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.tabbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -2px 0 12px; }
+.tab-chip { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.tab-chip .tab-x { color: var(--muted); font-size: 12px; line-height: 1; }
+.tab-chip .tab-x:hover { color: var(--bad); }
+.tab-add { cursor: pointer; font-weight: 700; }
 .modechip { cursor: pointer; }
 .menu-wrap { position: relative; }
 .menu {
@@ -287,13 +292,14 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
         <button onclick="exportState()">Export JSON</button>
         <button onclick="document.getElementById('importFile').click()">Import JSON</button>
         <button onclick="openMassEdit()">Mass edit levels / natures</button>
-        <button class="danger" onclick="newGame()">New game</button>
+        <button onclick="newTab()">New tab</button>
       </div>
     </div>
     <button class="sec" onclick="openSettings()">Settings</button>
     <input type="file" id="importFile" accept=".json" style="display:none" onchange="importState(event)">
   </div>
 </header>
+<div class="tabbar" id="tabbar"></div>
 
 <div class="overlay" id="settingsOverlay" style="display:none" onclick="if(event.target===this)closeModal()">
   <div class="modal modal-wide">
@@ -595,10 +601,10 @@ function formChipLabel(f) {
 // ══════════════════════════════════════════════════════════════════
 //  STATE
 // ══════════════════════════════════════════════════════════════════
-const STORAGE_KEY = 'pkmnTeamBuilder_v1';
-let uid = 1;
-let state = {
-  settings: {
+const STORAGE_KEY = 'pkmnTeamBuilder_v2';
+const LEGACY_KEY = 'pkmnTeamBuilder_v1';
+function DEFAULT_SETTINGS() {
+  return {
     cap: 20, capStep: 5, capLadder: [], capHistory: [20],
     mode: 'cap', levelTarget: 25, levelStep: 5,
 
@@ -607,9 +613,40 @@ let state = {
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
                maxSameType:2, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
-  },
-  box: [], // { id, species, form, level, reachedCap, nature, ability }
+  };
+}
+// Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
+// LIVE views of the active tab (all existing code keeps working); syncActiveTab()
+// copies them back before saving, so wholesale `state.box = ...` replacements are safe.
+let uid = 1;
+let state = {
+  tabs: [{ id: 1, name: 'Run 1', settings: DEFAULT_SETTINGS(), box: [] }],
+  activeId: 1,
+  settings: null,
+  box: [],
 };
+function linkTab() {
+  const t = state.tabs.find(x => x.id === state.activeId) || state.tabs[0];
+  if (!t) return;
+  state.activeId = t.id;
+  state.settings = t.settings;
+  state.box = t.box;
+}
+function syncActiveTab() {
+  const t = state.tabs.find(x => x.id === state.activeId);
+  if (t) { t.settings = state.settings; t.box = state.box; }
+}
+function mergeSettings(saved) {
+  const def = DEFAULT_SETTINGS();
+  const out = Object.assign({}, def, saved || {});
+  out.weights = Object.assign({}, def.weights, (saved && saved.weights) || {});
+  out.factors = Object.assign({}, def.factors, (saved && saved.factors) || {});
+  if (JSON.stringify(out.factors.termDup) === JSON.stringify([12, 22, 34, 48])) out.factors.termDup = [17, 32, 49, 70];
+  if (JSON.stringify(out.factors.typeDup) === JSON.stringify([8, 20, 35, 55])) out.factors.typeDup = [25, 45, 70, 100];
+  if (!Array.isArray(out.capHistory) || !out.capHistory.length) out.capHistory = [out.cap];
+  return out;
+}
+linkTab();
 
 function migrateEntry(e) {
   if (e && !Array.isArray(e.avail)) e.avail = e.form ? [e.form] : [];
@@ -624,25 +661,34 @@ function migrateEntry(e) {
   return e;
 }
 function save() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  syncActiveTab();
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ tabs: state.tabs, activeId: state.activeId })); } catch (e) {}
   const el = document.getElementById('persistMsg');
   if (el) el.textContent = 'saved ' + new Date().toLocaleTimeString();
 }
 function load() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    let raw = localStorage.getItem(STORAGE_KEY);
+    let legacy = false;
+    if (!raw) { raw = localStorage.getItem(LEGACY_KEY); legacy = !!raw; }
     if (!raw) return;
     const s = JSON.parse(raw);
-    if (s && Array.isArray(s.box)) {
-      s.settings = Object.assign({}, state.settings, s.settings || {});
-      s.settings.weights = Object.assign({}, state.settings.weights, s.settings.weights || {});
-      s.settings.factors = Object.assign({}, state.settings.factors, s.settings.factors || {});
-      if (JSON.stringify(s.settings.factors.termDup) === JSON.stringify([12, 22, 34, 48])) s.settings.factors.termDup = [17, 32, 49, 70];
-      if (JSON.stringify(s.settings.factors.typeDup) === JSON.stringify([8, 20, 35, 55])) s.settings.factors.typeDup = [25, 45, 70, 100];
-      if (!Array.isArray(s.settings.capHistory) || !s.settings.capHistory.length) s.settings.capHistory = [s.settings.cap];
-      s.box.forEach(migrateEntry);
-      state = s;
+    let tabs = [];
+    if (s && Array.isArray(s.tabs)) {
+      tabs = s.tabs.filter(t => t && Array.isArray(t.box))
+        .map(t => ({ id: Number(t.id) || 0, name: String(t.name || 'Run').slice(0, 40), settings: mergeSettings(t.settings), box: t.box }));
+    } else if (s && Array.isArray(s.box)) {
+      // pre-tabs save: one run, everything preserved
+      tabs = [{ id: 0, name: 'Run 1', settings: mergeSettings(s.settings), box: s.box }];
     }
+    if (!tabs.length) return;
+    let next = 0;
+    for (const t of tabs) { if (!t.id) t.id = ++next; next = Math.max(next, t.id); }
+    for (const t of tabs) t.box.forEach(migrateEntry);
+    state.tabs = tabs;
+    state.activeId = tabs.some(t => t.id === s.activeId) ? s.activeId : tabs[0].id;
+    linkTab();
+    if (legacy) { try { localStorage.removeItem(LEGACY_KEY); } catch (e) {} }
   } catch (e) {}
 }
 
@@ -2574,17 +2620,74 @@ function raiseCap() {
   s.cap = target;
   save(); renderAll();
 }
-function newGame() {
-  if (!confirm('Start a new game? This clears the box and resets the cap ladder. Export a JSON first to keep this run.')) return;
-  state.box = [];
-  state.settings.cap = 20;
-  state.settings.capStep = 5;
-  state.settings.capLadder = [];
-  state.settings.capHistory = [20];
+// ── tabs ─────────────────────────────────────────────────────────
+function renderTabs() {
+  const bar = document.getElementById('tabbar');
+  if (!bar) return;
+  bar.innerHTML = '';
+  for (const t of state.tabs) {
+    const c = el('span', 'chip tab-chip' + (t.id === state.activeId ? ' on' : ''));
+    c.appendChild(el('span', null, t.name));
+    c.title = 'Double-click to rename';
+    c.onclick = () => switchTab(t.id);
+    c.ondblclick = () => renameTab(t.id);
+    if (state.tabs.length > 1) {
+      const x = el('span', 'tab-x', '×');
+      x.title = 'Delete tab';
+      x.onclick = ev => { if (ev && ev.stopPropagation) ev.stopPropagation(); deleteTab(t.id); };
+      c.appendChild(x);
+    }
+    bar.appendChild(c);
+  }
+  const add = el('span', 'chip tab-add', '+');
+  add.title = 'New tab';
+  add.onclick = () => newTab();
+  bar.appendChild(add);
+}
+function switchTab(id) {
+  const t = state.tabs.find(x => x.id === id);
+  if (!t || id === state.activeId) return;
+  syncActiveTab();
+  state.activeId = id;
+  linkTab();
+  uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
+  pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft();
+  pickerOpen = false;
+  save(); renderAll(); renderPicker();
+}
+function newTab() {
+  const id = state.tabs.reduce((m, t) => Math.max(m, t.id), 0) + 1;
+  state.tabs.push({ id, name: 'Run ' + id, settings: DEFAULT_SETTINGS(), box: [] });
+  switchTab(id);
+}
+function renameTab(id) {
+  const t = state.tabs.find(x => x.id === id);
+  if (!t) return;
+  const name = prompt('Tab name', t.name);
+  if (name == null) return;
+  const trimmed = String(name).trim();
+  if (!trimmed) return;
+  t.name = trimmed.slice(0, 40);
   save(); renderAll();
 }
+function deleteTab(id) {
+  if (state.tabs.length <= 1) return;
+  const t = state.tabs.find(x => x.id === id);
+  if (!t) return;
+  if (!confirm('Delete tab "' + t.name + '"? Its box and settings are removed.')) return;
+  syncActiveTab();
+  state.tabs = state.tabs.filter(x => x.id !== id);
+  if (state.activeId === id) {
+    state.activeId = state.tabs[0].id;
+    linkTab();
+    uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
+    pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft();
+  }
+  save(); renderAll(); renderPicker();
+}
 function exportState() {
-  const blob = new Blob([JSON.stringify({ app: 'pkmn-team-builder', v: 1, state })], { type: 'application/json' });
+  syncActiveTab();
+  const blob = new Blob([JSON.stringify({ app: 'pkmn-team-builder', v: 2, tabs: state.tabs, activeId: state.activeId })], { type: 'application/json' });
   const a = document.createElement('a');
   const d = new Date().toISOString().slice(0, 10);
   a.href = URL.createObjectURL(blob);
@@ -2599,19 +2702,23 @@ function importState(ev) {
   reader.onload = () => {
     try {
       const data = JSON.parse(reader.result);
-      if (!data || data.app !== 'pkmn-team-builder' || !data.state || !Array.isArray(data.state.box)) {
-        alert('Not a valid team-builder JSON.');
-        return;
+      if (!data || data.app !== 'pkmn-team-builder') { alert('Not a valid team-builder JSON.'); return; }
+      let incoming = [];
+      if (Array.isArray(data.tabs)) {
+        incoming = data.tabs.filter(t => t && Array.isArray(t.box)).map(t => ({ name: String(t.name || 'Imported'), settings: t.settings, box: t.box }));
+      } else if (data.state && Array.isArray(data.state.box)) {
+        incoming = [{ name: 'Imported', settings: data.state.settings, box: data.state.box }];
       }
-      const s = data.state;
-      s.settings = Object.assign({}, state.settings, s.settings || {});
-      s.settings.weights = Object.assign({}, state.settings.weights, s.settings.weights || {});
-      s.settings.factors = Object.assign({}, state.settings.factors, s.settings.factors || {});
-      if (!Array.isArray(s.settings.capHistory) || !s.settings.capHistory.length) s.settings.capHistory = [s.settings.cap];
-      s.box.forEach(migrateEntry);
-      state = s;
-      uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
-      save(); renderAll();
+      if (!incoming.length) { alert('Not a valid team-builder JSON.'); return; }
+      syncActiveTab();
+      let firstId = 0;
+      for (const t of incoming) {
+        const id = state.tabs.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+        t.box.forEach(migrateEntry);
+        state.tabs.push({ id, name: t.name.slice(0, 40), settings: mergeSettings(t.settings), box: t.box });
+        if (!firstId) firstId = id;
+      }
+      switchTab(firstId);
     } catch (err) { alert('Import failed: ' + err.message); }
   };
   reader.readAsText(file);
@@ -2629,6 +2736,7 @@ function scheduleScoring() {
   scheduleTimer = setTimeout(() => { renderBox(); renderTeams(); }, 120);
 }
 function renderAll() {
+  renderTabs();
   renderSettings();
   renderBox();
   renderTeams();
@@ -3340,7 +3448,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v25'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v26'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
