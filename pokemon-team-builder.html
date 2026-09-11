@@ -643,6 +643,18 @@ function formChipLabel(f) {
 // ══════════════════════════════════════════════════════════════════
 const STORAGE_KEY = 'pkmnTeamBuilder_v2';
 const LEGACY_KEY = 'pkmnTeamBuilder_v1';
+// JSON hygiene: values from files/hand edits are numbers-or-null, never strings/NaN
+function numIn(v, lo, hi, def) {
+  const n = typeof v === 'number' ? v : parseInt(v, 10);
+  if (!Number.isFinite(n)) return def;
+  const r = Math.round(n);
+  return (r < lo || r > hi) ? def : r;
+}
+function floatIn(v, lo, hi, def) {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.max(lo, Math.min(hi, n));
+}
 function DEFAULT_SETTINGS() {
   return {
     cap: 20, capStep: 5, capLadder: [], capHistory: [20],
@@ -683,23 +695,69 @@ function mergeSettings(saved) {
   out.factors = Object.assign({}, def.factors, (saved && saved.factors) || {});
   if (JSON.stringify(out.factors.termDup) === JSON.stringify([12, 22, 34, 48])) out.factors.termDup = [17, 32, 49, 70];
   if (JSON.stringify(out.factors.typeDup) === JSON.stringify([8, 20, 35, 55])) out.factors.typeDup = [25, 45, 70, 100];
-  if (!Array.isArray(out.capHistory) || !out.capHistory.length) out.capHistory = [out.cap];
+  // numeric/settings hygiene against hand-edited or foreign JSON
+  out.cap = numIn(out.cap, 1, 100, def.cap);
+  out.capStep = numIn(out.capStep, 1, 50, def.capStep);
+  out.levelTarget = numIn(out.levelTarget, 1, 100, def.levelTarget);
+  out.levelStep = numIn(out.levelStep, 1, 50, def.levelStep);
+  out.mode = out.mode === 'level' ? 'level' : 'cap';
+  out.teamCollapsed = out.teamCollapsed !== false;
+  out.capLadder = (Array.isArray(out.capLadder) ? out.capLadder : []).map(v => numIn(v, 1, 100, null)).filter(v => v != null);
+  out.capHistory = (Array.isArray(out.capHistory) ? out.capHistory : [])
+    .map(v => numIn(v, 1, 100, null)).filter(v => v != null)
+    .sort((a, b) => a - b).filter((v, i, a) => i === 0 || v !== a[i - 1]);
+  if (!out.capHistory.length) out.capHistory = [out.cap];
+  for (const k of Object.keys(def.weights)) out.weights[k] = floatIn(out.weights[k], 0, 400, def.weights[k]);
+  for (const k of Object.keys(def.factors)) {
+    const dv = def.factors[k];
+    if (Array.isArray(dv)) {
+      const arr = Array.isArray(out.factors[k]) ? out.factors[k].map(v => floatIn(v, -999, 999, null)) : null;
+      out.factors[k] = arr && arr.length && arr.every(v => v != null) ? arr : dv.slice();
+    } else {
+      out.factors[k] = floatIn(out.factors[k], -999, 999, dv);
+    }
+  }
+  if (out.capStep < 1) out.capStep = def.capStep;
   return out;
 }
 linkTab();
 
 function migrateEntry(e) {
-  if (e && !Array.isArray(e.avail)) e.avail = e.form ? [e.form] : [];
-  if (e && e.shiny == null) e.shiny = false;
-  if (e && e.alpha == null) e.alpha = false;
-  if (e && e.availBase === undefined) e.availBase = true;
-  if (e && e.pinned == null) e.pinned = false;
-  if (e && e.excluded == null) e.excluded = false;
-  if (e && e.srcKey === undefined) e.srcKey = null;
+  if (!e || typeof e !== 'object') return e;
+  if (!Array.isArray(e.avail)) e.avail = e.form ? [e.form] : [];
+  e.shiny = !!e.shiny;
+  e.alpha = !!e.alpha;
+  e.availBase = e.availBase !== false;
+  e.pinned = !!e.pinned;
+  e.excluded = !!e.excluded;
+  if (e.srcKey === undefined) e.srcKey = null;
+  // levels: integer 1..100 or null — a string here used to poison scoring with NaN
+  e.level = e.level == null || e.level === '' ? null : numIn(e.level, 1, 100, null);
+  e.reachedCap = e.reachedCap == null || e.reachedCap === '' ? null : numIn(e.reachedCap, 1, 100, null);
+  if (Array.isArray(e.statsOverride) && e.statsOverride.length === 6) {
+    const ov = e.statsOverride.map(v => numIn(v, 1, 255, null));
+    e.statsOverride = ov.some(v => v == null) ? null : ov;
+  } else e.statsOverride = null;
+  if (e.form != null) {
+    const f = FORM_BY_ID.get(typeof e.form === 'number' ? e.form : e.form);
+    e.form = f ? f.id : null;
+  }
+  if (typeof e.species !== 'number') e.species = numIn(e.species, 0, 100000, 0);
   // one-time cleanup: imported IVs/EVs are not stored (entries use base-scale
   // stats; the save stays the source of truth and re-derives them on re-import)
-  if (e) { e.ivs = null; e.evs = null; }
+  e.ivs = null; e.evs = null;
   return e;
+}
+// run every entry through migrateEntry and drop the unusable ones (unknown species)
+function normalizeBox(box) {
+  const out = [];
+  for (const raw of (Array.isArray(box) ? box : [])) {
+    const e = migrateEntry(raw);
+    if (!e || typeof e !== 'object') continue;
+    if (!SPECIES_BY_ID.has(e.species) && !FORM_BY_ID.has(e.species)) continue;
+    out.push(e);
+  }
+  return out;
 }
 function save() {
   syncActiveTab();
@@ -725,7 +783,7 @@ function load() {
     if (!tabs.length) return;
     let next = 0;
     for (const t of tabs) { if (!t.id) t.id = ++next; next = Math.max(next, t.id); }
-    for (const t of tabs) t.box.forEach(migrateEntry);
+    for (const t of tabs) t.box = normalizeBox(t.box);
     state.tabs = tabs;
     state.activeId = tabs.some(t => t.id === s.activeId) ? s.activeId : tabs[0].id;
     linkTab();
@@ -957,7 +1015,7 @@ function levelFactorOf(entry) {
   // at-cap for the team rule. Above the target the penalty grows with the overshoot:
   // ×0.9 at +1, −0.03 per extra level, floor ×0.5.
   const T = state.settings.levelTarget || 1;
-  const lvl = entry.level == null ? null : entry.level;
+  const lvl = (typeof entry.level === 'number' && entry.level >= 1 && entry.level <= 100) ? entry.level : null;
   if (lvl == null) {
     // no level on record: treat as a fresh catch — you'll set the real level once it
     // joins the team, so prioritise it instead of scoring it neutral
@@ -969,7 +1027,7 @@ function levelFactorOf(entry) {
   return { f: Math.max(0.5, 0.9 - 0.03 * (lvl - T - 1)), atCap: true, freed: 0 };
 }
 function capFactorOf(entry) {
-  const c = entry.reachedCap;
+  const c = typeof entry.reachedCap === 'number' ? entry.reachedCap : null;
   const f = state.settings.factors;
   if (c == null) return { f: 1, atCap: false, freed: 0 };
   const cur = state.settings.cap;
@@ -1379,7 +1437,7 @@ function scoreTeam(team, profiles) {
     // all-low box is neither credited nor punished for a shape it cannot have.
     const T = state.settings.levelTarget || 1;
     const known = [];
-    for (const x of picked) if (x.t.e.level != null) known.push(x.t.e.level);
+    for (const x of picked) if (typeof x.t.e.level === 'number' && Number.isFinite(x.t.e.level)) known.push(x.t.e.level);
     const loN = picked.length - known.filter(l => l >= T).length;
     parts.capEvo += 4 * Math.min(loN, 4);
     if (known.length >= 3) {
@@ -2913,8 +2971,7 @@ function importState(ev) {
       let firstId = 0;
       for (const t of incoming) {
         const id = state.tabs.reduce((m, x) => Math.max(m, x.id), 0) + 1;
-        t.box.forEach(migrateEntry);
-        state.tabs.push({ id, name: t.name.slice(0, 40), settings: mergeSettings(t.settings), box: t.box });
+        state.tabs.push({ id, name: t.name.slice(0, 40), settings: mergeSettings(t.settings), box: normalizeBox(t.box) });
         if (!firstId) firstId = id;
       }
       switchTab(firstId);
@@ -3647,7 +3704,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v42'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v43'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
