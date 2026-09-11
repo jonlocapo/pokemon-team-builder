@@ -87,26 +87,28 @@ input:focus, select:focus, textarea:focus {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 6px 14px; align-content: start; align-items: start; overflow: visible;
+  gap: 6px 14px; align-content: start; align-items: stretch; overflow: visible;
 }
 .pane-add .pane-head { grid-column: 1 / -1; margin-bottom: 2px; }
 .pane-team { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; }
 .pane-head { font-family: var(--hand); font-size: 16px; letter-spacing: .04em; color: var(--ink); font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
 .pane-head::after { content: '~~~~~~~~'; font-size: 10px; color: var(--muted); margin-left: 8px; letter-spacing: 1px; }
-  .picker-search-wrap { position: relative; min-width: 0; }
+  .picker-search-wrap { position: relative; min-width: 0; display: flex; flex-direction: column; min-height: 0; height: 100%; }
   .picker-search-wrap > input { width: 100%; }
-  .picker-wrap { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 120; background: var(--paper2); border: 2px solid var(--ink); border-radius: 4px; box-shadow: 2px 2px 0 rgba(51,48,42,.18); max-height: 46vh; display: flex; flex-direction: column; }
+  .picker-wrap { position: static; margin-top: 6px; background: var(--paper2); border: 2px solid var(--ink); border-radius: 4px; box-shadow: 2px 2px 0 rgba(51,48,42,.18); flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .picker-wrap .picker-list { overflow-y: auto; }
   .picker-wrap .picker-count { padding: 4px 10px; }
   .pending-card { margin-top: 2px; }
 #pendingAdd { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.mini-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; }
+.mini-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; }
 .mini-row .field { margin-bottom: 0; min-width: 0; }
 .pending-card .mini-row select { width: 100%; }
-.mini-stats { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; }
+.mini-stats { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
 .mini-stats > label { flex: none; padding-bottom: 4px; }
 .mini-stats .stat-preview { flex: 1; min-width: 0; margin: 0; gap: 3px; }
-#pendingAdd input, #pendingAdd select { padding: 3px 6px; font-size: 12.5px; }
+#pendingAdd input, #pendingAdd select { padding: 6px 9px; font-size: 13.5px; }
+#pendingAdd .sp-stat { padding: 7px 0; font-size: 10.5px; }
+#pendingAdd .sp-stat b { font-size: 15px; }
 @media (max-height: 660px) {
   .pane-add { gap: 3px 10px; }
   .pending-card .chip { padding: 0 7px; font-size: 11px; }
@@ -120,6 +122,7 @@ input:focus, select:focus, textarea:focus {
   body { height: auto; overflow-y: auto; }
   .pane-box { grid-column: auto; grid-row: auto; border-right: none; }
   .pane-add { grid-column: auto; grid-row: auto; border: none; grid-template-columns: 1fr; grid-template-rows: none; }
+  .picker-wrap { flex: 0 1 auto; max-height: 46vh; }
   .pane-team {
     grid-column: auto; grid-row: auto;
     position: sticky; bottom: 0; z-index: 60; max-height: 55vh;
@@ -182,6 +185,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .tag.nat { background: rgba(176,136,42,.16); color: var(--warn); border-color: var(--warn); }
 .tag.abl { background: rgba(74,111,165,.14); color: var(--accent); border-color: var(--accent); }
 .tag.shiny { background: rgba(176,136,42,.22); color: #8a6d1e; border-color: var(--warn); }
+.tag.alpha { background: rgba(181,71,58,.18); color: #8a3d33; border-color: var(--bad); }
 .tag.excl { background: rgba(87,80,63,.1); color: var(--muted); border-color: var(--ink2); }
 .mon-actions { display: flex; gap: 4px; margin-top: 6px; }
 .mon-actions button { flex: 1; }
@@ -244,8 +248,8 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .cap-note b.no { color: var(--bad); }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
 
-.picker-list { display: flex; flex-direction: column; gap: 2px; }
-.picker-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; cursor: pointer; font-size: 12.5px; }
+.picker-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.picker-row { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 4px; cursor: pointer; font-size: 13px; }
 .picker-row:hover { background: rgba(74,111,165,.08); }
 .picker-row.sel { background: rgba(74,111,165,.12); outline: 1px solid var(--accent); }
 .picker-row .pd { color: var(--muted); font-size: 10px; min-width: 30px; }
@@ -258,14 +262,14 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .picker-row .pk-status.new { color: var(--accent); }
 .picker-row .pk-status.in { color: var(--good); }
 
-.pending-card { margin: 2px 0 0; }
+.pending-card { margin: 6px 0 0; }
   .pending-card .field { margin-bottom: 6px; }
   .pending-card label { margin-bottom: 1px; }
   .pending-card select, .pending-card input { padding: 3px 6px; font-size: 12px; }
-  .pending-card .stat-preview { margin: 3px 0 0; gap: 3px; }
+  .pending-card .stat-preview { margin: 6px 0 0; gap: 4px; }
   .pending-card .sp-stat { padding: 2px 0; }
   .pending-card .abl-note, .pending-card .cap-note { font-size: 10px; margin-top: 2px; }
-  .pending-card .chip { padding: 1px 7px; font-size: 11.5px; }
+  .pending-card .chip { padding: 3px 9px; font-size: 12.5px; }
   .pending-card .btn-row { margin-top: 6px; }
   .pending-card .chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
   .pending-card .chip-row .chip { flex: 1 1 auto; text-align: center; white-space: nowrap; min-width: 0; padding: 3px 6px; }
@@ -379,7 +383,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
     <div class="pane-head">Add Pokémon</div>
     <div class="picker-search-wrap">
       <input type="text" id="pickerSearch" placeholder="Search species…" oninput="openPickerList(); renderPicker()" onfocus="openPickerList()" onblur="closePickerListDeferred()" onkeydown="pickerKey(event)" autocomplete="off" spellcheck="false">
-      <div class="picker-wrap" id="pickerWrap" style="display:none">
+      <div class="picker-wrap" id="pickerWrap">
         <div class="picker-count" id="pickerCount"></div>
         <div class="picker-filters" id="pickerFilters"></div>
         <div class="picker-list pane-add-list" id="pickerList"></div>
@@ -622,7 +626,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
                maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               maxSameType:2, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, maxSameType:2, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -661,6 +665,7 @@ linkTab();
 function migrateEntry(e) {
   if (e && !Array.isArray(e.avail)) e.avail = e.form ? [e.form] : [];
   if (e && e.shiny == null) e.shiny = false;
+  if (e && e.alpha == null) e.alpha = false;
   if (e && e.availBase === undefined) e.availBase = true;
   if (e && e.pinned == null) e.pinned = false;
   if (e && e.excluded == null) e.excluded = false;
@@ -1078,6 +1083,7 @@ function computeProfiles() {
     }
     if (!variants.length) variants.push(buildVariant(e, BASE_FORM));
     const shinyMult = e.shiny ? (f.shiny || 1.1) : 1;
+    const alphaMult = e.alpha ? (f.alpha || 1.1) : 1; // compounds with shiny (1.1 × 1.1)
     const overallMult = abilityDef(e) && abilityDef(e).overall ? abilityDef(e).overall : 1;
     // shiny line priority: when a same-species / same-evolution-line normal sibling
     // is in the box, the shiny one takes precedence over it.
@@ -1089,7 +1095,7 @@ function computeProfiles() {
     for (const v of variants) {
       v.potential = pot;
       v.methodCode = mf.code;
-      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult + (f.potential || 3) * potDelta) * cap.f * evoFactor * overallMult * lineMult;
+      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * cap.f * evoFactor * overallMult * lineMult;
       v.role = classifyRole(v);
     }
     const best = variants.reduce((a, v) => v.monScore > a.monScore ? v : a, variants[0]);
@@ -1641,10 +1647,10 @@ function renderSettings() {
   const flabels = {
     atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
-    archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
+    archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
     maxSameType:'Max Pokémon sharing a type (soft cap)', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
-  const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
+  const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
     maxSameType:[0,6,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
@@ -1790,6 +1796,7 @@ function renderMonCard(e, p) {
   const chips = el('div', 'mon-chips');
   const levelMode = state.settings.mode === 'level';
   if (e.shiny) chips.appendChild(el('span', 'tag shiny', 'SHINY'));
+  if (e.alpha) chips.appendChild(el('span', 'tag alpha', 'ALPHA'));
   if (e.excluded) chips.appendChild(el('span', 'tag excl', 'EXCLUDED'));
   if (p.atCap) chips.appendChild(el('span', 'tag atcap', (levelMode ? 'AHEAD' : 'AT CAP') + ' ×' + p.capFactor.toFixed(2)));
   if (p.freedGap > 0) chips.appendChild(el('span', 'tag freed', 'FREED ×' + p.capFactor.toFixed(2)));
@@ -1916,6 +1923,7 @@ function renderTeamCard(r, rank) {
     if (t.e.level) sub.appendChild(el('span', null, 'Lv' + t.e.level));
     const levelMode2 = state.settings.mode === 'level';
     if (t.e.shiny) sub.appendChild(el('span', 'tag shiny', 'SHINY'));
+    if (t.e.alpha) sub.appendChild(el('span', 'tag alpha', 'ALPHA'));
     if (prof.atCap) sub.appendChild(el('span', 'tag atcap', levelMode2 ? 'ahead' : 'AT CAP'));
     if (prof.freedGap > 0) sub.appendChild(el('span', 'tag freed', 'freed'));
     if (levelMode2 && !prof.atCap && prof.capFactor > 1) sub.appendChild(el('span', 'tag freed', 'behind'));
@@ -2000,11 +2008,12 @@ function addToBox(species, form, opts) {
     const existing = state.box.find(e => e.species === species && (!e.form || !isSeparateForm(FORM_BY_ID.get(e.form))));
     if (existing) { existing.form = null; save(); renderAll(); return; } // base is this individual
   }
-  const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], availBase: o.availBase !== false, pinned: false, excluded: false, level: null, reachedCap: null, nature: null, ability: null, shiny: false };
+  const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], availBase: o.availBase !== false, pinned: false, excluded: false, level: null, reachedCap: null, nature: null, ability: null, shiny: false, alpha: false };
   if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
   if (o.nature) entry.nature = o.nature;
   if (o.ability) entry.ability = o.ability;
   if (o.shiny) entry.shiny = true;
+  if (o.alpha) entry.alpha = true;
   if (o.statsOverride) entry.statsOverride = o.statsOverride;
   if (o.ivs) entry.ivs = o.ivs;
   if (o.evs) entry.evs = o.evs;
@@ -2077,10 +2086,15 @@ function entryEditorFields(body, entry, after) {
     body.appendChild(f);
   }
   const sf = el('div', 'field');
-  sf.appendChild(el('label', null, 'Shiny'));
+  sf.appendChild(el('label', null, 'Shiny / Alpha'));
+  const scRow = el('div', 'chip-row');
   const sChip = el('span', 'chip' + (e.shiny ? ' on' : ''), e.shiny ? '✨ Shiny' : '✨ Not shiny');
   sChip.onclick = () => { e.shiny = !e.shiny; after(e); };
-  sf.appendChild(sChip);
+  scRow.appendChild(sChip);
+  const aChip = el('span', 'chip' + (e.alpha ? ' on' : ''), '\u03b1 Alpha');
+  aChip.onclick = () => { e.alpha = !e.alpha; after(e); };
+  scRow.appendChild(aChip);
+  sf.appendChild(scRow);
   body.appendChild(sf);
   const nf = el('div', 'field');
   nf.appendChild(el('label', null, 'Nature'));
@@ -2415,6 +2429,7 @@ function renderPicker() {
     const kids = sp.sep ? evoChildrenOf(sp.id, formVariantOfId(sp.id)) : evoChildrenOf(sp.id, '');
     if (pickerFilters.hideBox && inBox) continue;
     if (pickerFilters.evolvable && !kids.length) continue;
+    if (!q && pickerVisible.length >= 40) break;
     const idx = pickerVisible.length;
     found++;
     const row = el('div', 'picker-row' + (idx === pickerCursor ? ' sel' : ''));
@@ -2441,7 +2456,9 @@ function renderPicker() {
     list.appendChild(row);
   }
   if (pickerCursor >= pickerVisible.length) pickerCursor = Math.max(0, pickerVisible.length - 1);
-  count.textContent = found + ' entries' + ((pickerFilters.hideBox || pickerFilters.evolvable) ? ' (filtered)' : '');
+  let clabel = q ? (found + ' entries') : (found + ' of ' + allRows.length + ' \u00b7 type to filter');
+  if (pickerFilters.hideBox || pickerFilters.evolvable) clabel += ' (filtered)';
+  count.textContent = clabel;
 }
 function renderPendingAdd() {
   const holder = document.getElementById('pendingAdd');
@@ -2458,6 +2475,9 @@ function renderPendingAdd() {
   const sChip = el('span', 'chip' + (e.shiny ? ' on' : ''), '✨ Shiny');
   sChip.onclick = () => { e.shiny = !e.shiny; upd(); };
   chipRow.appendChild(sChip);
+  const aChip = el('span', 'chip' + (e.alpha ? ' on' : ''), '\u03b1 Alpha');
+  aChip.onclick = () => { e.alpha = !e.alpha; upd(); };
+  chipRow.appendChild(aChip);
   const forms = (sp && !(e.form && isSeparateForm(FORM_BY_ID.get(e.form)))) ? tickableFormsOf(sp.id) : [];
   if (forms.length) {
     const availSet = new Set(Array.isArray(e.avail) ? e.avail : []);
@@ -2555,7 +2575,7 @@ function renderPendingAdd() {
     if (!sp) return;
     addToBox(sp.id, e.form || null, {
       level: e.level, nature: e.nature, ability: e.ability,
-      shiny: e.shiny, statsOverride: e.statsOverride,
+      shiny: e.shiny, alpha: e.alpha, statsOverride: e.statsOverride,
       ivs: e.ivs, evs: e.evs, evoOverride: e.evoOverride,
       avail: e.avail, availBase: e.availBase !== false,
     });
@@ -2574,7 +2594,7 @@ function freshDraft() {
   const p = pendingSpecies || (pendingForm ? FORM_BY_ID.get(pendingForm).baseId : 0);
   return {
     id: -1, species: p, form: pendingForm || null, avail: pendingForm ? [pendingForm] : [],
-    level: null, reachedCap: null, nature: null, ability: null, shiny: false,
+    level: null, reachedCap: null, nature: null, ability: null, shiny: false, alpha: false,
     availBase: true, statsOverride: null, ivs: null, evs: null, evoOverride: null,
   };
 }
@@ -2588,8 +2608,9 @@ function closePickerListDeferred() {
   pickerBlurTimer = setTimeout(() => { pickerOpen = false; syncPickerList(); }, 150);
 }
 function syncPickerList() {
+  // L5: the results column is permanent — it fills the pane's left side
   const wrap = document.getElementById('pickerWrap');
-  if (wrap) wrap.style.display = pickerOpen ? '' : 'none';
+  if (wrap) wrap.style.display = '';
 }
 
 
@@ -3523,7 +3544,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v30'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v31'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
