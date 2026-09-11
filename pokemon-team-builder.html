@@ -1791,12 +1791,12 @@ function renderSettings() {
   const fr2 = document.getElementById('factorRows');
   fr2.innerHTML = '';
   const flabels = {
-    atCap:'At-cap deprioritize ×', freedBase:'Freed boost (cap raised) +', freedDecay:'Freed decay per raise ×',
+    
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
     tail:'Max level-fit bonus', ladderExp:'Ladder exponent (↑ = longer tail)', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
-  const ranges = { atCap:[0.2,1,0.05], freedBase:[0,0.8,0.05], freedDecay:[0.3,0.9,0.05], evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
+  const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
     tail:[0,80,5], ladderExp:[0.5,3,0.1], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
@@ -3736,7 +3736,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v50'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v51'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
