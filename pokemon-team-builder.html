@@ -1990,6 +1990,10 @@ function partsBad(k, r) { return r.score.parts[k] < 0; }
 function addToBox(species, form, opts) {
   const fid = form || null;
   const o = opts || {};
+  // ticked forms from the add pane: must be kept even when the DISPLAYED form is base
+  // (base + mega can both be ticked; dropping these made the builder blind to megas)
+  const availList = Array.isArray(o.avail) ? o.avail.filter(Boolean) : [];
+  if (fid && !availList.includes(fid)) availList.push(fid);
   // one individual, mega or not: adding a same-individual form (mega, appliance, …)
   // when the base already exists ticks it instead of creating a duplicate entry.
   // Regional/caught-as forms are SEPARATE monsters and never merge.
@@ -2001,11 +2005,9 @@ function addToBox(species, form, opts) {
       // same-individual forms merge into an existing entry instead of duplicating
       const existing = state.box.find(e => e.species === species && (e.form === null || e.form === fid));
       if (existing) {
-        if (existing.form !== fid) {
-          existing.avail = existing.avail || [];
-          if (!existing.avail.includes(fid)) existing.avail.push(fid);
-          existing.form = fid;
-        }
+        existing.avail = existing.avail || [];
+        for (const a of availList) if (!existing.avail.includes(a)) existing.avail.push(a);
+        if (existing.form !== fid) existing.form = fid;
         save(); renderAll();
         return;
       }
@@ -2013,9 +2015,14 @@ function addToBox(species, form, opts) {
     // regional / caught-as forms: fall through, add as their own Pokémon
   } else {
     const existing = state.box.find(e => e.species === species && (!e.form || !isSeparateForm(FORM_BY_ID.get(e.form))));
-    if (existing) { existing.form = null; save(); renderAll(); return; } // base is this individual
+    if (existing) { // base is this individual — keep any ticks coming with it
+      existing.form = null;
+      existing.avail = existing.avail || [];
+      for (const a of availList) if (!existing.avail.includes(a)) existing.avail.push(a);
+      save(); renderAll(); return;
+    }
   }
-  const entry = { id: uid++, species, form: fid, avail: fid ? [fid] : [], availBase: o.availBase !== false, pinned: false, excluded: false, level: null, reachedCap: null, nature: null, ability: null, shiny: false, alpha: false };
+  const entry = { id: uid++, species, form: fid, avail: availList, availBase: o.availBase !== false, pinned: false, excluded: false, level: null, reachedCap: null, nature: null, ability: null, shiny: false, alpha: false };
   if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
   if (o.nature) entry.nature = o.nature;
   if (o.ability) entry.ability = o.ability;
@@ -3551,7 +3558,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v33'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v34'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
