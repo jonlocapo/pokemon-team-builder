@@ -120,11 +120,13 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 1050px) {
   .main-grid { grid-template-columns: 1fr; grid-template-rows: none; height: auto; }
   body { height: auto; overflow-y: auto; }
-  .pane-box { grid-column: auto; grid-row: auto; border-right: none; }
-  .pane-add { grid-column: auto; grid-row: auto; border: none; grid-template-columns: 1fr; grid-template-rows: none; }
+  /* add first, box second, teams stay the sticky footer — no more scrolling past the
+     whole box just to catch something */
+  .pane-add { order: 0; grid-column: auto; grid-row: auto; border: none; grid-template-columns: 1fr; grid-template-rows: none; }
+  .pane-box { order: 1; grid-column: auto; grid-row: auto; border-right: none; }
   .picker-wrap { flex: 0 1 auto; max-height: 46vh; }
   .pane-team {
-    grid-column: auto; grid-row: auto;
+    order: 2; grid-column: auto; grid-row: auto;
     position: sticky; bottom: 0; z-index: 60; max-height: 55vh;
     background: var(--paper2); border: 2px solid var(--ink);
     border-radius: 4px;
@@ -3933,7 +3935,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v55'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v56'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
