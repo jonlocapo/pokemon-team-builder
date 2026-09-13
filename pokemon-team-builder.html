@@ -159,12 +159,12 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .mon-card { background: var(--paper2); border: 2px solid var(--ink2); border-radius: 4px; padding: 8px 10px 7px; position: relative; box-shadow: 2px 2px 0 rgba(51,48,42,.12); }
 .mon-card:hover { border-color: var(--ink); box-shadow: 3px 3px 0 rgba(74,111,165,.18); }
 .mon-card.atcap { border-color: var(--bad); }
-.mon-card.freed { border-color: var(--good); }
 .mon-card.excluded { opacity: .55; }
 .mon-head { display: flex; align-items: baseline; gap: 5px; margin-bottom: 3px; padding-right: 14px; }
 .mon-name { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mon-dex { color: var(--muted); font-size: 10px; margin-left: auto; }
 .mon-form { color: var(--info); font-size: 10.5px; }
+.mon-evo { color: var(--good); font-size: 10.5px; }
 .mon-lv { color: var(--muted); font-size: 10.5px; }
 .mon-types { display: flex; gap: 3px; margin: 3px 0 4px; }
 .type-badge { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px; color: #fff; text-transform: uppercase; letter-spacing: .03em; display: inline-block; }
@@ -181,7 +181,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .mon-chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
 .tag { font-family: var(--hand); font-size: 10.5px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid transparent; }
 .tag.atcap { background: rgba(181,71,58,.15); color: var(--bad); border-color: var(--bad); }
-.tag.freed { background: rgba(82,130,76,.15); color: var(--good); border-color: var(--good); }
+.tag.behind { background: rgba(82,130,76,.15); color: var(--good); border-color: var(--good); }
 .tag.evo { background: rgba(63,136,160,.15); color: var(--info); border-color: var(--info); }
 .tag.term { background: rgba(87,80,63,.14); color: var(--ink2); border-color: var(--ink2); }
 .tag.nat { background: rgba(176,136,42,.16); color: var(--warn); border-color: var(--warn); }
@@ -305,7 +305,6 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 <header class="topbar">
   <div class="brand"><span class="brand-mark">▣</span> Team Builder <span class="brand-sub">dex-progress loadout</span> <span class="brand-ver" id="buildStamp"></span></div>
   <div class="topbar-right">
-    <span class="chip modechip" id="topModeChip" onclick="toggleModeQuick()" title="Switch between cap ladder and level target">Level target</span>
     <span class="hint" id="persistMsg"></span>
     <div class="menu-wrap">
       <button class="sec" id="menuBtn" onclick="toggleMenu()">☰ Menu</button>
@@ -334,31 +333,16 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
     <div class="modal-body">
     <div class="settings-grid" style="margin-top:10px">
       <div class="set-block">
-        <h3>Mode &amp; level gate</h3>
-        <div class="chip-row" style="margin-bottom:8px">
-          <span class="chip" id="modeChipCap" onclick="setMode('cap')" title="Badge-flag caps (Soulgold)">Cap ladder</span>
-          <span class="chip" id="modeChipLevel" onclick="setMode('level')" title="Plain levels, no caps (Blue, randomizers)">Level target</span>
-        </div>
-        <div id="capBlock" style="margin-bottom:6px">
-          <div class="btn-row" style="margin-bottom:6px">
-            <span class="cap-display" id="capDisplay">12</span>
-            <span class="hint">Ladder</span>
-            <input type="text" id="capLadder" value="" style="width:230px" title="Cap rungs, comma-separated (leave empty to use the +step fallback)">
-            <button onclick="raiseCap()">Raise cap</button>
-          </div>
-          <div class="hint">Rungs raise in order as you progress (e.g. the badge-flag caps of a hack). Leave empty to raise by a fixed step. At-cap mons are deprioritized until the cap moves.</div>
-        </div>
-        <div id="levelBlock" style="margin-bottom:6px;display:none">
+        <h3>Level gate</h3>
+        <div id="levelBlock" style="margin-bottom:6px">
           <div class="btn-row" style="margin-bottom:6px">
             <span class="cap-display" id="levelTargetDisplay">25</span>
             <span class="hint">Target level (where the game is)</span>
             <input type="number" id="levelTarget" value="25" min="1" max="100" style="width:60px">
             <button onclick="raiseLevel()">Raise +5</button>
           </div>
-          <div class="hint">Level mode rates the whole team, not its members. The ideal ladder runs from Lv1 (the left tail always reaches the bottom) up with t^exp variance to a low-variance cluster at the target; levels above it are the right-most tail and are penalised for poor fit, up to Lv100. Fit is a 0–1 parameter: 1 for a team of unlevelled fresh catches (wildcards) or one sitting almost exactly on the ladder. Awards = fit bonus × (2·fit − 1). Mons ABOVE the target also pay a direct over-target fine (full at Lv100) — they need real compensation to earn a slot. Tune the tail with the Ladder exponent, or the fine with Over-target fine.</div>
+          <div class="hint">The whole team is rated by its fit to an ideal left-tail distribution: Lv1 at the bottom, t^exp variance up to a tight cluster at the target, and unlevelled fresh catches are wildcards (max fit). <b>Hard level cap</b> excludes anything above the target from teams; <b>Max at-cap in team</b> limits how many may sit right at it. Tune the tail with Ladder exponent.</div>
         </div>
-        <div class="chip-row" id="capHistoryRow" style="margin-bottom:6px"></div>
-        <div class="hint">Mons marked at the <b style="color:var(--warn)">current</b> cap are deprioritized (they can't gain XP). Mons marked at a <b style="color:var(--good)">previous</b> cap are prioritized — your highest-level usable mons — until you mark them at the new cap. The older the cap they reached, the smaller the boost (their level may be below fresh catches).</div>
       </div>
       <div class="set-block">
         <h3>Team scoring weights <span class="hint">(focus a slider: ← / → or − / +; PageUp/PageDown ×5)</span></h3>
@@ -546,11 +530,12 @@ const ABILITY_DEFS = {
   // contact-punish family (paralysis/burn/poison/sleep-dust/infatuation/speed-drop/chip):
   // they all make the CONTACTING attacker pay, so they buy a little physical bulk
   'static':{def:1.1}, 'flame-body':{def:1.1}, 'effect-spore':{def:1.15}, 'poison-point':{def:1.1},
-  'cute-charm':{def:1.1}, 'gooey':{def:1.1}, 'tangling-hair':{def:1.1}, 'rough-skin':{def:1.1}, 'iron-barbs':{def:1.1}, 'fluffy':{defFn:b=>Math.min(4.5,2+72/b)*b,chart:{fire:2}},
+  'cute-charm':{def:1.1}, 'gooey':{def:1.1}, 'tangling-hair':{def:1.1}, 'rough-skin':{def:1.15}, 'iron-barbs':{def:1.15}, 'fluffy':{defFn:b=>Math.min(4.5,2+72/b)*b,chart:{fire:2}},
   'dry-skin':{hp:1.1,chart:{water:0,fire:1.25}},
   'immunity':{hp:1.05}, 'insomnia':{hp:1.05}, 'vital-spirit':{hp:1.05}, 'limber':{hp:1.05}, 'own-tempo':{hp:1.05},
   'water-veil':{hp:1.05}, 'oblivious':{hp:1.05}, 'inner-focus':{hp:1.05}, 'sweet-veil':{hp:1.05},
   'clear-body':{overall:1.05}, 'white-smoke':{overall:1.05}, 'full-metal-body':{overall:1.05}, // stat-drop immunity: tiny overall buff
+  'neutralizing-gas':{overall:1.15}, // suppresses every other ability on the field: flat universal value
   'own-tempo':{hp:1.05, sideTypes:{atk:['normal','dragon'], spa:['grass']}}, // Petal Dance / Thrash / Outrage spam: 1.15 on the matching side+type
   'soundproof':{hp:1.05}, 'bulletproof':{hp:1.05},
   'water-absorb':{chart:{water:0}}, 'volt-absorb':{chart:{electric:0}}, 'lightning-rod':{chart:{electric:0}},
@@ -662,13 +647,12 @@ function floatIn(v, lo, hi, def) {
 }
 function DEFAULT_SETTINGS() {
   return {
-    cap: 20, capStep: 5, capLadder: [], capHistory: [20],
-    mode: 'cap', levelTarget: 25, levelStep: 5,
+    levelTarget: 25, levelStep: 5,
 
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:55, capEvo:30 },
     teamCollapsed: true,
-    factors: { atCap:0.45, freedBase:0.35, freedDecay:0.65, evoBoost:1.15, terminal:0.85,
-               maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
+    factors: { evoBoost:1.15, terminal:0.85,
+               hardCap:1, maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
                alpha:1.1, tail:30, overFine:60, ladderExp:1.5, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
@@ -701,17 +685,11 @@ function mergeSettings(saved) {
   if (JSON.stringify(out.factors.termDup) === JSON.stringify([12, 22, 34, 48])) out.factors.termDup = [17, 32, 49, 70];
   if (JSON.stringify(out.factors.typeDup) === JSON.stringify([8, 20, 35, 55])) out.factors.typeDup = [25, 45, 70, 100];
   // numeric/settings hygiene against hand-edited or foreign JSON
-  out.cap = numIn(out.cap, 1, 100, def.cap);
-  out.capStep = numIn(out.capStep, 1, 50, def.capStep);
   out.levelTarget = numIn(out.levelTarget, 1, 100, def.levelTarget);
   out.levelStep = numIn(out.levelStep, 1, 50, def.levelStep);
-  out.mode = out.mode === 'level' ? 'level' : 'cap';
   out.teamCollapsed = out.teamCollapsed !== false;
-  out.capLadder = (Array.isArray(out.capLadder) ? out.capLadder : []).map(v => numIn(v, 1, 100, null)).filter(v => v != null);
-  out.capHistory = (Array.isArray(out.capHistory) ? out.capHistory : [])
-    .map(v => numIn(v, 1, 100, null)).filter(v => v != null)
-    .sort((a, b) => a - b).filter((v, i, a) => i === 0 || v !== a[i - 1]);
-  if (!out.capHistory.length) out.capHistory = [out.cap];
+  for (const k of ['cap', 'capStep', 'capLadder', 'capHistory', 'mode']) delete out[k];
+  for (const k of ['atCap', 'freedBase', 'freedDecay']) delete out.factors[k]; // cap-mode leftovers
   for (const k of Object.keys(def.weights)) out.weights[k] = floatIn(out.weights[k], 0, 400, def.weights[k]);
   for (const k of Object.keys(def.factors)) {
     const dv = def.factors[k];
@@ -722,7 +700,6 @@ function mergeSettings(saved) {
       out.factors[k] = floatIn(out.factors[k], -999, 999, dv);
     }
   }
-  if (out.capStep < 1) out.capStep = def.capStep;
   for (const k of Object.keys(out.factors)) if (!(k in def.factors)) delete out.factors[k];
   return out;
 }
@@ -739,7 +716,7 @@ function migrateEntry(e) {
   if (e.srcKey === undefined) e.srcKey = null;
   // levels: integer 1..100 or null — a string here used to poison scoring with NaN
   e.level = e.level == null || e.level === '' ? null : numIn(e.level, 1, 100, null);
-  e.reachedCap = e.reachedCap == null || e.reachedCap === '' ? null : numIn(e.reachedCap, 1, 100, null);
+  delete e.reachedCap; // cap-ladder mode removed
   if (Array.isArray(e.statsOverride) && e.statsOverride.length === 6) {
     const ov = e.statsOverride.map(v => numIn(v, 1, 255, null));
     e.statsOverride = ov.some(v => v == null) ? null : ov;
@@ -882,6 +859,81 @@ function evoChildrenOfEntry(entry) {
   if (entry.evoOverride) return entry.evoOverride.slice();
   return evoChildrenOf(entry.species, variantOf(entry));
 }
+// Final (leaf) evolutions reachable from a species/variant: Eevee -> 8, Ralts ->
+// Gardevoir/Gallade (through Kirlia), Tyrogue -> the three Hitmons.
+function finalEvoTargets(speciesId, variant) {
+  const leaves = [], seen = new Set();
+  const walk = (id, vr) => {
+    const kids = evoChildrenOf(id, vr);
+    if (!kids.length) { if (id !== speciesId && !seen.has(id)) { seen.add(id); leaves.push(id); } return; }
+    for (const k of kids) walk(k, formVariantOfId(k));
+  };
+  walk(speciesId, variant || '');
+  return leaves;
+}
+function evoTargetStats(id) {
+  const sp = SPECIES_BY_ID.get(id);
+  if (sp) return sp.stats;
+  const fm = FORM_BY_ID.get(id);
+  return fm ? fm.stats : null;
+}
+function evoTargetName(id) {
+  const sp = SPECIES_BY_ID.get(id);
+  if (sp) return sp.name;
+  const fm = FORM_BY_ID.get(id);
+  return fm ? fm.label : String(id);
+}
+function evoTargetInBox(id, excludeId) {
+  return state.box.some(b => b.id !== excludeId
+    && (b.species === id || b.form === id
+      || (Array.isArray(b.evoOverride) && b.evoOverride.includes(id))));
+}
+// Nature-fit ranking: physical finals want Atk natures, special want SpA, fast want
+// Speed, and lowering the unused attack side is cheap. Finals you don't own yet get
+// the nod over ones already in the box.
+function suggestEvoTargets(speciesId, variant, nature, excludeId) {
+  const targets = finalEvoTargets(speciesId, variant);
+  if (targets.length < 2) return [];
+  const nat = (nature && NATURES[nature]) || {};
+  return targets.map(id => {
+    const st = evoTargetStats(id);
+    let score = 0;
+    if (st) {
+      const physical = st[1] >= st[3], spe = st[5], bulk = st[2] + st[4];
+      if (nat.up === 'atk') score += physical ? 2.4 : -2.4;
+      else if (nat.up === 'spa') score += physical ? -2.4 : 2.4;
+      else if (nat.up === 'spe') score += spe >= 90 ? 1.8 : (spe >= 70 ? 0.6 : -1.4);
+      else if (nat.up === 'def' || nat.up === 'spd') score += bulk >= 190 ? 1.2 : -0.3;
+      if (nat.down === 'atk') score += physical ? -1.8 : 1.4;
+      else if (nat.down === 'spa') score += physical ? 1.4 : -1.8;
+      else if (nat.down === 'spe') score += spe >= 100 ? -1.6 : 0.4;
+      score += (st.reduce((a, b) => a + b, 0) - 480) / 300;
+    }
+    score += evoTargetInBox(id, excludeId) ? -1.4 : 2.6;
+    return { id, score };
+  }).sort((a, b) => b.score - a.score);
+}
+function renderEvoPicker(container, opts) {
+  const targets = finalEvoTargets(opts.species, opts.variant);
+  if (targets.length < 2) return false;
+  const ranked = suggestEvoTargets(opts.species, opts.variant, opts.nature, opts.excludeId);
+  const cur = Array.isArray(opts.evoOverride) && opts.evoOverride.length === 1 ? opts.evoOverride[0] : null;
+  const row = el('div', 'chip-row');
+  const mk = (label, on, handler, title) => {
+    const c = el('span', 'chip' + (on ? ' on' : ''), label);
+    if (title) c.title = title;
+    c.onclick = handler;
+    row.appendChild(c);
+  };
+  mk('Auto', !cur, () => opts.onChange(null), 'Follow the natural evolution chain');
+  ranked.forEach((r, i) => {
+    const suggested = i === 0;
+    mk((suggested ? '\u2726 ' : '') + evoTargetName(r.id), cur === r.id, () => opts.onChange(r.id),
+      (suggested ? 'Suggested' + (opts.nature ? ' for ' + opts.nature : '') : evoTargetName(r.id)));
+  });
+  container.appendChild(row);
+  return true;
+}
 function descendantsOfEntry(entry) {
   const seen = new Set([entry.species]);
   const stack = evoChildrenOfEntry(entry).slice();
@@ -1021,7 +1073,7 @@ function defensiveTypeScore(entry, form) {
 function levelStatusOf(entry) {
   const T = state.settings.levelTarget || 1;
   const lvl = (typeof entry.level === 'number' && entry.level >= 1 && entry.level <= 100) ? entry.level : null;
-  return { f: 1, atCap: lvl != null && lvl >= T, freed: 0 };
+  return { atCap: lvl != null && lvl >= T };
 }
 // Ideal left-tail ladder (ascending): the tail ALWAYS reaches Lv1 and spreads with
 // natural (geometric) variance up to the low-variance cluster sitting at ~target.
@@ -1074,17 +1126,6 @@ function levelFitMeanCost(known, rungs, T) {
   };
   rec(0, k);
   return best / k;
-}
-function capFactorOf(entry) {
-  const c = typeof entry.reachedCap === 'number' ? entry.reachedCap : null;
-  const f = state.settings.factors;
-  if (c == null) return { f: 1, atCap: false, freed: 0 };
-  const cur = state.settings.cap;
-  if (c >= cur) return { f: f.atCap, atCap: true, freed: 0 };
-  const raises = state.settings.capHistory.filter(h => h > c).length;
-  if (raises <= 0) return { f: 1, atCap: false, freed: 0 };
-  const boost = Math.min(1 + f.freedBase * Math.pow(f.freedDecay, raises - 1), 1.6);
-  return { f: boost, atCap: false, freed: raises };
 }
 // Role classification from the CAP axes (mean 75 / σ 30): a mon is a Spec PHYS
 // attacker only if its corresponding sweepiness axis clearly dominates — Gastly
@@ -1196,8 +1237,7 @@ function computeProfiles() {
              isMega: isMegaFormId(form) };
   };
   for (const e of box) {
-    const levelMode = state.settings.mode === 'level';
-    const cap = levelMode ? levelStatusOf(e) : capFactorOf(e);
+    const cap = levelStatusOf(e);
     const evoStatus = status.get(e.id);
     const mf = evoStatus === 'designated' ? evoMethodFactorOf(e, box) : { f: 1, code: null };
     // shiny: exempt from the done-evolving penalty while it can still evolve —
@@ -1231,13 +1271,13 @@ function computeProfiles() {
     for (const v of variants) {
       v.potential = pot;
       v.methodCode = mf.code;
-      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * cap.f * evoFactor * overallMult;
+      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * overallMult;
       v.role = classifyRole(v);
     }
     const best = variants.reduce((a, v) => v.monScore > a.monScore ? v : a, variants[0]);
     profiles.set(e.id, {
       e, variants, bestVariant: best,
-      capFactor: cap.f, atCap: cap.atCap, freedGap: cap.freed, evoStatus, evoFactor,
+      atCap: cap.atCap, evoStatus, evoFactor,
       termCountable: evoStatus === 'terminal' && !(e.shiny && canEvolve),
       variantFor: form => { if (form === undefined) return variants[0].form ?? variants[0]; for (const v of variants) if (v.form === form) return v; return variants[0]; },
     });
@@ -1484,8 +1524,8 @@ function scoreTeam(team, profiles) {
   // level mode: right-tailed training shape while the team still has evolving
   // to do — bulk below target, at most ~2 at/above it. Wide spreads among
   // trainees are fine (high variance low); crowding the top is not.
-  if (state.settings.mode === 'level') {
-    // Whole-team distribution fit (the only level judgement in level mode). fit is a
+  {
+    // Whole-team distribution fit (the only level judgement). fit is a
     // parameter in [0,1]: 1 = maximal fit — either a team of unlevelled wildcards or
     // one whose levels sit (near) exactly on the ideal ladder rungs. Each known level
     // is assigned to its best rung; unlevelled mons take the leftover rungs for free.
@@ -1535,9 +1575,10 @@ function searchTeamsHeuristic() {
   const megaIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).variantFor(t.form).isMega ? 1 : 0), 0);
   // pinned mons are forced members of every team (quest / targeted training)
   const pinnedList = box.filter(x => x.pinned);
-  const seedPinned = (team, entriesIn) => { for (const e of pinnedList) pushEntry(team, entriesIn, e); };
+  const seedPinned = (team, entriesIn) => { for (const e of pinnedList) pushEntry(team, entriesIn, e, true); };
   // add an entry to a team: identity rule + mega fallback (base variant when the mega slot is taken)
-  const pushEntry = (team, entriesIn, e) => {
+  const pushEntry = (team, entriesIn, e, forced) => {
+    if (!forced && !capOk(team, e)) return false;
     let bv = profiles.get(e.id).bestVariant;
     if (bv.isMega && megaIn(team) >= 1) {
       const alt = profiles.get(e.id).variants.find(v => !v.isMega);
@@ -1557,6 +1598,23 @@ function searchTeamsHeuristic() {
   const termIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).termCountable ? 1 : 0), 0);
   const enforceTermCap = box.some(e => !profiles.get(e.id).termCountable);
   const termCapOk = (team, termCountable) => !enforceTermCap || !termCountable || termIn(team) < maxTerm;
+  // HARD LEVEL CAP: with it on, nothing above the target may enter a team and only
+  // `maxAtCap` members may sit exactly at it. Unlevelled mons are wildcards.
+  // if the hard cap leaves nothing selectable, ignore it for this search (an empty
+  // team helps nobody — the over-target fine still discourages the picks)
+  const hardCapWanted = !!f.hardCap;
+  const targetLv = state.settings.levelTarget || 25;
+  const maxAtCapN = f.maxAtCap != null ? f.maxAtCap : 2;
+  const hardCapOn = hardCapWanted && box.some(e => typeof e.level !== 'number' || e.level < targetLv || (e.level === targetLv && maxAtCapN > 0));
+  const atCapIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).atCap ? 1 : 0), 0);
+  const capOk = (team, e) => {
+    if (!hardCapOn) return true;
+    const lvl = e.level;
+    if (typeof lvl !== 'number') return true;
+    if (lvl > targetLv) return false;
+    if (lvl === targetLv) return atCapIn(team) < maxAtCapN;
+    return true;
+  };
   const fillRest = (team, entriesIn) => {
     const rest = box.filter(e => !entriesIn.has(e.id))
       .sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore);
@@ -1600,6 +1658,7 @@ function searchTeamsHeuristic() {
       const idx = pickIndex();
       const x = individuals[idx];
       if (entriesIn.has(x.e.id)) continue;
+      if (!capOk(t, x.e)) continue;
       if (!termCapOk(t, x.prof.termCountable)) continue;
       if (identsIn(t).has(identKey({ e: x.e }))) continue;
       if (x.v.isMega && megaIn(t) >= 1) {
@@ -1617,6 +1676,7 @@ function searchTeamsHeuristic() {
   const samples = Math.max(2500, Math.min(12000, Math.floor(500000 / n)));
   const best = [];
   for (let i = 0; i < samples; i++) best.push(sampleTeam());
+
   // greedy seed: top individuals by score (respecting constraints)
   const greedy = [];
   {
@@ -1625,6 +1685,7 @@ function searchTeamsHeuristic() {
     const sorted = individuals.slice().sort((a, b) => b.v.monScore - a.v.monScore);
     for (const x of sorted) {
       if (greedy.length >= 6 || entriesIn.has(x.e.id)) continue;
+      if (!capOk(greedy, x.e)) continue;
       if (!termCapOk(greedy, x.prof.termCountable)) continue;
       if (identsIn(greedy).has(identKey({ e: x.e, form: x.v.form }))) continue;
       if (x.v.isMega && megaIn(greedy) >= 1) continue;
@@ -1641,6 +1702,7 @@ function searchTeamsHeuristic() {
     seedPinned(spread, entriesIn);
     for (const role of ['Phys', 'Spec', 'Tank', 'Fast', 'Mixed']) {
       const x = individuals.find(i => !entriesIn.has(i.e.id) && i.v.role === role &&
+        capOk(spread, i.e) &&
         termCapOk(spread, i.prof.termCountable) &&
         !(i.v.isMega && megaIn(spread) >= 1) && !identsIn(spread).has(identKey({ e: i.e, form: i.v.form })));
       if (x) { entriesIn.add(x.e.id); spread.push({ e: x.e, form: x.v.form }); }
@@ -1687,6 +1749,12 @@ function searchTeamsHeuristic() {
         const slotTermCnt = profiles.get(cand.team[slot].e.id).termCountable ? 1 : 0;
         for (const x of pool) {
           if (enforceTermCap && (termIn(cand.team) - slotTermCnt + (x.prof.termCountable ? 1 : 0)) > maxTerm) continue;
+          if (hardCapOn && typeof x.e.level === 'number') {
+            const others = cand.team.filter((_, si) => si !== slot);
+            const atCapOthers = others.reduce((c, t) => c + (profiles.get(t.e.id).atCap ? 1 : 0), 0);
+            if (x.e.level > targetLv) continue;
+            if (x.e.level === targetLv && atCapOthers >= maxAtCapN) continue;
+          }
           const saved = cand.team[slot];
           cand.team[slot] = { e: x.e, form: x.v.form };
           const s = scoreTeam(cand.team, profiles).total;
@@ -1738,6 +1806,9 @@ function searchExactTeams(opts) {
   const targetSize = Math.min(6, n);
   const enforceTermCap = box.some(e => !profiles.get(e.id).termCountable);
   const termCap = f.maxTerminal != null ? f.maxTerminal : 2;
+  const hardCapOn = !!f.hardCap;
+  const targetLvEx = state.settings.levelTarget || 25;
+  const maxAtCapEx = f.maxAtCap != null ? f.maxAtCap : 2;
   const ROLES = ['Phys', 'Spec', 'Tank', 'Fast', 'Mixed'];
 
   // candidate pool: every variant of every entry (fields precomputed for the bound)
@@ -1797,7 +1868,7 @@ function searchExactTeams(opts) {
   const popcount = x => { let c = 0; while (x) { x &= x - 1; c++; } return c; };
 
   // incremental state (keeps the per-node bound to simple maxima/prefix reads)
-  let statsSum = 0, typeSum = 0, utilSum = 0, roleMask = 0, megaUsed = false, termUsed = 0, nodes = 0, aborted = false;
+  let statsSum = 0, typeSum = 0, utilSum = 0, roleMask = 0, megaUsed = false, termUsed = 0, atCapUsed = 0, nodes = 0, aborted = false;
   const chosenOff = new Array(18).fill(0);
   const chosenAx = [0, 0, 0, 0];
   const chosen = [];
@@ -1834,6 +1905,7 @@ function searchExactTeams(opts) {
       if (sc.total > bestTotal) { bestTotal = sc.total; best = { team, score: sc }; }
       return;
     }
+    // fewer entries left than slots: this branch can't complete a full team
     if (idx >= E || E - idx < free) return;
     if (best && bound(idx, free) <= bestTotal + 1e-9) return;
     const ent = entries[idx];
@@ -1841,8 +1913,13 @@ function searchExactTeams(opts) {
       if (identSet.has(c.key)) continue;
       if (c.v.isMega && megaUsed) continue;
       if (enforceTermCap && c.prof.termCountable && termUsed >= termCap) continue;
+      if (hardCapOn && !c.e.pinned && typeof c.e.level === 'number') {
+        // pins are forced members: the hard cap doesn't evict them (heuristic does the same)
+        if (c.e.level > targetLvEx) continue;
+        if (c.e.level === targetLvEx && atCapUsed >= maxAtCapEx) continue;
+      }
       const pOff = chosenOff.slice(), pAx = chosenAx.slice(), pRole = roleMask;
-      const pStats = statsSum, pTs = typeSum, pUtil = utilSum, pMega = megaUsed, pTerm = termUsed;
+      const pStats = statsSum, pTs = typeSum, pUtil = utilSum, pMega = megaUsed, pTerm = termUsed, pAtCap = atCapUsed;
       chosen.push(c); identSet.add(c.key);
       statsSum += c.stat; typeSum += c.ts; utilSum += c.util;
       for (let t = 0; t < 18; t++) if (c.off[t] > chosenOff[t]) chosenOff[t] = c.off[t];
@@ -1851,11 +1928,13 @@ function searchExactTeams(opts) {
       if (c.v.isMega) megaUsed = true;
       const wasTerm = c.prof.termCountable;
       if (wasTerm) termUsed++;
+      const wasAtCap = c.prof.atCap;
+      if (wasAtCap) atCapUsed++;
       dfs(idx + 1, free - 1);
       chosen.pop(); identSet.delete(c.key);
       for (let t = 0; t < 18; t++) chosenOff[t] = pOff[t];
       for (let a = 0; a < 4; a++) chosenAx[a] = pAx[a];
-      roleMask = pRole; statsSum = pStats; typeSum = pTs; utilSum = pUtil; megaUsed = pMega; termUsed = pTerm;
+      roleMask = pRole; statsSum = pStats; typeSum = pTs; utilSum = pUtil; megaUsed = pMega; termUsed = pTerm; atCapUsed = pAtCap;
       if (aborted) return;
     }
     if (!ent.forced) dfs(idx + 1, free);            // then try skipping it
@@ -1920,10 +1999,6 @@ function kbdAdjust(ev, run) {
   r.value = String(Math.max(mn, Math.min(mx, v)));
   run();
 }
-function setMode(m) {
-  state.settings.mode = m;
-  save(); renderAll();
-}
 function raiseLevel() {
   const step = Math.max(1, state.settings.levelStep || 5);
   state.settings.levelTarget = Math.max(1, Math.min(100, (state.settings.levelTarget || 25) + step));
@@ -1937,36 +2012,14 @@ function setLevelTarget(v) {
 }
 function renderSettings() {
   const s = state.settings;
-  const lm = s.mode === 'level';
-  const topChip = document.getElementById('topModeChip');
-  if (topChip) { topChip.textContent = lm ? 'Level target' : 'Cap ladder'; topChip.className = 'chip modechip' + (lm ? ' on' : ''); }
-  document.getElementById('modeChipCap').className = 'chip' + (lm ? '' : ' on');
-  document.getElementById('modeChipLevel').className = 'chip' + (lm ? ' on' : '');
-  document.getElementById('capBlock').style.display = lm ? 'none' : '';
-  document.getElementById('levelBlock').style.display = lm ? '' : 'none';
   document.getElementById('levelTargetDisplay').textContent = s.levelTarget || 25;
   document.getElementById('levelTarget').value = s.levelTarget || 25;
   const lvlInpS = document.getElementById('levelTarget');
   lvlInpS.onchange = () => setLevelTarget(lvlInpS.value);
   lvlInpS.onkeydown = ev => { if (ev.key === 'Enter') { lvlInpS.onchange(); lvlInpS.blur && lvlInpS.blur(); } };
-  document.getElementById('capDisplay').textContent = s.cap;
-  if (Array.isArray(s.capLadder) && s.capLadder.length) document.getElementById('capLadder').value = s.capLadder.join(', ');
-  else document.getElementById('capLadder').value = '';
-  const ladderInp = document.getElementById('capLadder');
-  ladderInp.onchange = () => {
-    const nums = ladderInp.value.split(',').map(x => parseInt(x.trim(), 10)).filter(x => !isNaN(x) && x > 0).sort((a, b) => a - b);
-    s.capLadder = nums;
-    if (nums.length && !nums.includes(s.cap)) s.cap = nums[0];
-    if (nums.length) { s.capHistory = nums.slice(0, nums.indexOf(s.cap) + 1); }
-    save(); renderAll();
-  };
-  ladderInp.onkeydown = ev => { if (ev.key === 'Enter') ladderInp.onchange(); };
-  const hr = document.getElementById('capHistoryRow');
-  hr.innerHTML = '';
-  for (const h of s.capHistory) hr.appendChild(el('span', 'chip capchip' + (h === s.cap ? ' cur' : ''), 'cap ' + h));
   const wr = document.getElementById('weightRows');
   wr.innerHTML = '';
-  const wlabels = { stats:'Base stats', statBalance:'Stat balance', typing:'Typing quality', typeBalance:'Typing balance', offense:'Offensive coverage', capEvo:'Cap & team rules' };
+  const wlabels = { stats:'Base stats', statBalance:'Stat balance', typing:'Typing quality', typeBalance:'Typing balance', offense:'Offensive coverage', capEvo:'Level fit & team rules' };
   for (const [k, v] of Object.entries(s.weights)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, wlabels[k]);
@@ -1994,11 +2047,11 @@ function renderSettings() {
   fr2.innerHTML = '';
   const flabels = {
     
-    evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
+    evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', hardCap:'Hard level cap (0/1)', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
     tail:'Max level-fit bonus', overFine:'Over-target fine (at Lv100)', ladderExp:'Ladder exponent (↑ = longer tail)', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
-  const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], maxAtCap:[1,3,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
+  const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], hardCap:[0,1,1], maxAtCap:[0,6,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
     tail:[0,80,5], overFine:[0,120,5], ladderExp:[0.5,3,0.1], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
@@ -2030,7 +2083,7 @@ function renderBox() {
   const q = (document.getElementById('boxSearch').value || '').toLowerCase();
   const fr = document.getElementById('boxFilterRow');
   fr.innerHTML = '';
-  const filters = [['all','All'], ['atcap','At cap'], ['freed','Freed'], ['evo','Evolving'], ['term','Done evolving'], ['excl','Excluded']];
+  const filters = [['all','All'], ['atcap','At cap'], ['evo','Evolving'], ['term','Done evolving'], ['excl','Excluded']];
   for (const [k, label] of filters) {
     const c = el('span', 'chip' + (boxFilter === k ? ' on' : ''), label);
     c.onclick = () => { boxFilter = k; renderBox(); };
@@ -2044,7 +2097,6 @@ function renderBox() {
     if (!match) return false;
     const p = profiles.get(e.id);
     if (boxFilter === 'atcap') return p.atCap;
-    if (boxFilter === 'freed') return p.freedGap > 0;
     if (boxFilter === 'evo') return p.evoStatus === 'designated';
     if (boxFilter === 'term') return p.evoStatus === 'terminal';
     if (boxFilter === 'excl') return e.excluded;
@@ -2059,10 +2111,10 @@ function renderBox() {
     s.lastChild.style.color = color;
     return s;
   };
-  const levelMode3 = state.settings.mode === 'level';
-  summary.appendChild(mk(pv.filter(p => p.atCap).length, levelMode3 ? 'ahead' : 'at cap', 'var(--bad)'));
+  const TSUM = state.settings.levelTarget || 25;
+  summary.appendChild(mk(pv.filter(p => p.atCap).length, 'at/over cap', 'var(--bad)'));
   summary.appendChild(document.createTextNode(' · '));
-  summary.appendChild(mk(pv.filter(p => p.freedGap > 0 || (levelMode3 && !p.atCap && (p.e.level == null || p.e.level < state.settings.levelTarget))).length, levelMode3 ? 'behind / unlevelled' : 'freed', 'var(--good)'));
+  summary.appendChild(mk(pv.filter(p => !p.atCap && (p.e.level == null || p.e.level < TSUM)).length, 'behind / unlevelled', 'var(--good)'));
   summary.appendChild(document.createTextNode(' · '));
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'designated').length, 'evolving', 'var(--info)'));
   summary.appendChild(document.createTextNode(' · '));
@@ -2092,24 +2144,9 @@ function renderBox() {
 }
 
 // Cap mode: parking a mon at the cap means raising it there AND marking it —
-// one click does both. Never lowers: an over-cap mon keeps its level, and
-// clearing the mark never touches the level either (it's real).
-function markAtCap(e) {
-  const cur = state.settings.cap;
-  if (e.level == null || e.level < cur) e.level = cur;
-  e.reachedCap = cur;
-}
-function toggleCapMark(id) {
-  const e = state.box.find(x => x.id === id);
-  if (!e) return;
-  if (e.reachedCap != null && e.reachedCap >= state.settings.cap) e.reachedCap = null;
-  else markAtCap(e);
-  save(); renderAll();
-}
 function renderMonCard(e, p) {
   const card = el('div', 'mon-card');
   if (p.atCap) card.classList.add('atcap');
-  if (p.freedGap > 0) card.classList.add('freed');
   if (e.excluded) card.classList.add('excluded');
   const head = el('div', 'mon-head');
   head.appendChild(el('span', 'mon-name', dispName(e)));
@@ -2123,6 +2160,9 @@ function renderMonCard(e, p) {
     const src = dispMega ? f : FORM_BY_ID.get(megaIds[0]);
     const extra = !dispMega && megaIds.length > 1 ? ' (+' + (megaIds.length - 1) + ' more)' : '';
     head.appendChild(megaIcon((src ? src.label : 'Mega') + extra));
+  }
+  if (Array.isArray(e.evoOverride) && e.evoOverride.length === 1) {
+    head.appendChild(el('span', 'mon-evo', '\u2192 ' + evoTargetName(e.evoOverride[0])));
   }
   const pinBtn = el('button', 'mon-head-pin' + (e.pinned ? ' on' : ''), e.pinned ? '📌' : '📍');
   pinBtn.title = e.pinned ? 'Unpin' : 'Pin';
@@ -2151,13 +2191,12 @@ function renderMonCard(e, p) {
     + ' · BSR ' + (p.bestVariant.BSR || 0).toFixed(0)
     + ' · POT ' + (p.bestVariant.potential || 0)));
   const chips = el('div', 'mon-chips');
-  const levelMode = state.settings.mode === 'level';
   if (e.shiny) chips.appendChild(shinyIcon('Shiny — priority ×' + (state.settings.factors.shiny || 1.1)));
   if (e.alpha) chips.appendChild(alphaIcon('Alpha — priority ×' + (state.settings.factors.alpha || 1.1)));
   if (e.excluded) chips.appendChild(el('span', 'tag excl', 'EXCLUDED'));
-  if (p.atCap) chips.appendChild(el('span', 'tag atcap', levelMode ? 'AHEAD' : 'AT CAP ×' + p.capFactor.toFixed(2)));
-  if (p.freedGap > 0) chips.appendChild(el('span', 'tag freed', 'FREED ×' + p.capFactor.toFixed(2)));
-  if (levelMode && !p.atCap) chips.appendChild(el('span', 'tag freed', e.level == null ? 'NO LEVEL' : 'BEHIND'));
+  const T = state.settings.levelTarget || 25;
+  if (p.atCap) chips.appendChild(el('span', 'tag atcap', (typeof e.level === 'number' && e.level > T) ? 'OVER CAP' : 'AT CAP'));
+  else chips.appendChild(el('span', 'tag behind', e.level == null ? 'NO LEVEL' : 'BEHIND'));
   if (p.evoStatus === 'designated') {
     const kids = evoChildrenOfEntry(e);
     const kidName = k => (SPECIES_BY_ID.get(k) ? SPECIES_BY_ID.get(k).name : (FORM_BY_ID.get(k) ? FORM_BY_ID.get(k).label : '?')) + (EVO_METHODS[k] ? ' ' + (METHOD_GLYPHS[EVO_METHODS[k]] || '') : '');
@@ -2172,25 +2211,12 @@ function renderMonCard(e, p) {
   const editBtn = el('button', 'sec sm', 'Edit');
   editBtn.onclick = () => openEdit(e.id);
   const kids = evoChildrenOfEntry(e);
-  // quick action: Cap mode → mark at the current cap / re-park / clear;
-  // Level mode → set this mon's actual level to the level target (and recompute)
-  const cur = state.settings.cap;
-  const r = e.reachedCap;
-  let capLabel, capTitle, capAct;
-  if (state.settings.mode === 'level') {
-    const tgt = state.settings.levelTarget || 25;
-    const atTgt = e.level != null && e.level === tgt;
-    capLabel = atTgt ? 'Target ' + tgt + ' ✓' : 'Target ' + tgt;
-    capTitle = atTgt ? 'Already at the level target — click to re-set' : 'Set this Pokémon to the level target (' + tgt + ')';
-    capAct = () => { e.level = tgt; save(); renderAll(); };
-  } else {
-    capLabel = (r != null && r >= cur) ? 'Cap ✓' : (r != null ? 'Re-cap ' + cur : 'Cap ' + cur);
-    capTitle = capLabel === 'Cap ✓' ? 'At cap — click to clear the mark' : 'Raise to cap ' + cur + ' and mark it';
-    capAct = () => toggleCapMark(e.id);
-  }
-  const capBtn = el('button', 'sec sm', capLabel);
-  capBtn.title = capTitle;
-  capBtn.onclick = capAct;
+  // quick action: set this mon's level to the target (and recompute)
+  const tgt = state.settings.levelTarget || 25;
+  const atTgt = e.level != null && e.level === tgt;
+  const capBtn = el('button', 'sec sm', atTgt ? 'Target ' + tgt + ' ✓' : 'Target ' + tgt);
+  capBtn.title = atTgt ? 'Already at the level target — click to re-set' : 'Set this Pokémon to the level target (' + tgt + ')';
+  capBtn.onclick = () => { e.level = tgt; save(); renderAll(); };
   acts.appendChild(editBtn); acts.appendChild(capBtn);
   if (kids.length) { // the Evolve button vanishes once there is nothing left to evolve into
     const evoBtn = el('button', 'sec sm', 'Evolve');
@@ -2278,12 +2304,11 @@ function renderTeamCard(r, rank) {
     sub.appendChild(el('span', 'role', v.role));
     if (v.isMega) sub.appendChild(megaIcon(dispName(t.e, v.form)));
     if (t.e.level) sub.appendChild(el('span', null, 'Lv' + t.e.level));
-    const levelMode2 = state.settings.mode === 'level';
     if (t.e.shiny) sub.appendChild(shinyIcon('Shiny'));
     if (t.e.alpha) sub.appendChild(alphaIcon('Alpha'));
-    if (prof.atCap) sub.appendChild(el('span', 'tag atcap', levelMode2 ? 'ahead' : 'AT CAP'));
-    if (prof.freedGap > 0) sub.appendChild(el('span', 'tag freed', 'freed'));
-    if (levelMode2 && !prof.atCap) sub.appendChild(el('span', 'tag freed', t.e.level == null ? 'no level' : 'behind'));
+    const TT = state.settings.levelTarget || 25;
+    if (prof.atCap) sub.appendChild(el('span', 'tag atcap', (typeof t.e.level === 'number' && t.e.level > TT) ? 'over cap' : 'at cap'));
+    else sub.appendChild(el('span', 'tag behind', t.e.level == null ? 'no level' : 'behind'));
     if (prof.evoStatus === 'designated') sub.appendChild(el('span', 'tag evo', 'evolving'));
     if (prof.evoStatus === 'terminal') sub.appendChild(el('span', 'tag term', 'done'));
     slot.appendChild(sub);
@@ -2344,35 +2369,11 @@ function addToBox(species, form, opts) {
   // (base + mega can both be ticked; dropping these made the builder blind to megas)
   const availList = Array.isArray(o.avail) ? o.avail.filter(Boolean) : [];
   if (fid && !availList.includes(fid)) availList.push(fid);
-  // one individual, mega or not: adding a same-individual form (mega, appliance, …)
-  // when the base already exists ticks it instead of creating a duplicate entry.
-  // Regional/caught-as forms are SEPARATE monsters and never merge.
-  if (fid) {
-    if (isSeparateForm(FORM_BY_ID.get(fid))) {
-      const existingS = state.box.find(e => e.species === species && e.form === fid);
-      if (existingS) { save(); renderAll(); return; }
-    } else {
-      // same-individual forms merge into an existing entry instead of duplicating
-      const existing = state.box.find(e => e.species === species && (e.form === null || e.form === fid));
-      if (existing) {
-        existing.avail = existing.avail || [];
-        for (const a of availList) if (!existing.avail.includes(a)) existing.avail.push(a);
-        if (existing.form !== fid) existing.form = fid;
-        save(); renderAll();
-        return;
-      }
-    }
-    // regional / caught-as forms: fall through, add as their own Pokémon
-  } else {
-    const existing = state.box.find(e => e.species === species && (!e.form || !isSeparateForm(FORM_BY_ID.get(e.form))));
-    if (existing) { // base is this individual — keep any ticks coming with it
-      existing.form = null;
-      existing.avail = existing.avail || [];
-      for (const a of availList) if (!existing.avail.includes(a)) existing.avail.push(a);
-      save(); renderAll(); return;
-    }
-  }
-  const entry = { id: uid++, species, form: fid, avail: availList, availBase: o.availBase !== false, pinned: false, excluded: false, level: null, reachedCap: null, nature: null, ability: null, shiny: false, alpha: false };
+  // every Add creates its own box entry: duplicates of a species are allowed (two
+  // Charcadets — one for Ceruledge, one for Armarouge). Team slots stay species-based
+  // so copies still can't co-team. Tick a mega onto an existing individual via the
+  // edit modal or mass edit instead.
+  const entry = { id: uid++, species, form: fid, avail: availList, availBase: o.availBase !== false, pinned: false, excluded: false, level: null, nature: null, ability: null, shiny: false, alpha: false };
   if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
   if (o.nature) entry.nature = o.nature;
   if (o.ability) entry.ability = o.ability;
@@ -2642,30 +2643,6 @@ function openEdit(id, branches) {
   exBtn.onclick = () => { e.excluded = !e.excluded; save(); renderAll(); openEdit(e.id); };
   exf.appendChild(exBtn);
   body.appendChild(exf);
-  const cf = el('div', 'field');
-  cf.appendChild(el('label', null, 'Level cap'));
-  const r = e.reachedCap;
-  const cur = state.settings.cap;
-  const capNote = el('div', 'cap-note');
-  if (r == null) capNote.innerHTML = 'Not marked. It can still gain XP — treated as a fresh catch (unknown level).';
-  else if (r >= cur) capNote.innerHTML = '<b class="no">At cap ' + r + ' — deprioritized ×' + state.settings.factors.atCap + '</b> until you raise the cap. Mark it again when it reaches the new cap.';
-  else {
-    const raises = state.settings.capHistory.filter(h => h > r).length;
-    capNote.innerHTML = '<b class="ok">Freed — reached cap ' + r + ', cap is now ' + cur + '</b>: priority ×' + capFactorOf(e).f.toFixed(2)
-      + (raises > 1 ? ' (parked ' + raises + ' raises — boost decays as caps pass it by)' : '')
-      + '. Mark it again when it reaches cap ' + cur + '.';
-  }
-  cf.appendChild(capNote);
-  const btnRow = el('div', 'btn-row');
-  btnRow.style.marginTop = '8px';
-  const markBtn = el('button', '', 'Mark: reached cap ' + cur);
-  markBtn.disabled = r != null && r >= cur;
-  markBtn.onclick = () => { markAtCap(e); save(); renderAll(); openEdit(e.id); };
-  const clearBtn = el('button', 'sec', 'Clear cap mark');
-  clearBtn.onclick = () => { e.reachedCap = null; save(); renderAll(); openEdit(e.id); };
-  btnRow.appendChild(markBtn); btnRow.appendChild(clearBtn);
-  cf.appendChild(btnRow);
-  body.appendChild(cf);
   const kids = evoChildrenOfEntry(e);
   if (kids.length) {
     const ef = el('div', 'field');
@@ -2679,6 +2656,11 @@ function openEdit(id, branches) {
     const evoLbl = el('label', null, 'Evolution targets');
     evoLbl.style.marginTop = '8px';
     ef.appendChild(evoLbl);
+    renderEvoPicker(ef, {
+      species: e.species, variant: variantOf(e), nature: e.nature,
+      evoOverride: e.evoOverride, excludeId: e.id,
+      onChange: id => { e.evoOverride = id ? [id] : null; save(); renderAll(); openEdit(e.id); },
+    });
     const evoInp = document.createElement('input');
     evoInp.type = 'text';
     const naturalKids = evoChildrenOf(e.species, variantOf(e));
@@ -2741,10 +2723,11 @@ let pickerCursor = 0;         // keyboard cursor into the filtered rows
 let pickerVisible = [];       // row actions, in render order
 let pickerLastQ = null;
 function openPicker() { renderPicker(); }
-function boxHasSpecies(sp) {
-  return sp.sep ? state.box.some(b => b.species === sp.baseId && b.form === sp.id)
-                : state.box.some(b => b.species === sp.id);
+function boxCountSpecies(sp) {
+  return sp.sep ? state.box.filter(b => b.species === sp.baseId && b.form === sp.id).length
+                : state.box.filter(b => b.species === sp.id).length;
 }
+function boxHasSpecies(sp) { return boxCountSpecies(sp) > 0; }
 function pickerKey(ev) {
   if (!ev || !ev.key) return;
   if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
@@ -2808,7 +2791,8 @@ function renderPicker() {
   matched.sort((a, b) => (a.rank - b.rank) || (a.dex - b.dex));
   for (const m of matched) {
     const sp = m.sp;
-    const inBox = boxHasSpecies(sp);
+    const inBoxN = boxCountSpecies(sp);
+    const inBox = inBoxN > 0;
     const kids = sp.sep ? evoChildrenOf(sp.id, formVariantOfId(sp.id)) : evoChildrenOf(sp.id, '');
     if (pickerFilters.hideBox && inBox) continue;
     if (pickerFilters.evolvable && !kids.length) continue;
@@ -2821,7 +2805,7 @@ function renderPicker() {
     const tb = el('span', 'pf');
     for (const t of sp.types) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
-    row.appendChild(el('span', 'pk-status ' + (inBox ? 'in' : 'new'), inBox ? 'in box \u2713' : '\uff0b new'));
+    row.appendChild(el('span', 'pk-status ' + (inBox ? 'in' : 'new'), inBox ? ('in box' + (inBoxN > 1 ? ' \u00d7' + inBoxN : ' \u2713')) : '\uff0b new'));
     row.onmousedown = ev => { if (ev) ev.preventDefault(); clearTimeout(pickerBlurTimer); };
     const action = () => {
       if (sp.sep) {
@@ -2885,6 +2869,14 @@ function renderPendingAdd() {
     for (const fm of forms) chipRow.appendChild(mkChip(fm.id, fm.label));
   }
   card.appendChild(chipRow);
+  if (sp) {
+    const vf = e.form ? FORM_BY_ID.get(e.form) : null;
+    renderEvoPicker(card, {
+      species: sp.id, variant: (vf && isSeparateForm(vf)) ? vf.variant : '',
+      nature: e.nature, evoOverride: e.evoOverride, excludeId: -1,
+      onChange: id => { e.evoOverride = id ? [id] : null; upd(); },
+    });
+  }
   // row — Level | Nature | Ability
   const lna = el('div', 'mini-row');
   const lInp = document.createElement('input');
@@ -2981,7 +2973,7 @@ function freshDraft() {
   const p = pendingSpecies || (pendingForm ? FORM_BY_ID.get(pendingForm).baseId : 0);
   return {
     id: -1, species: p, form: pendingForm || null, avail: pendingForm ? [pendingForm] : [],
-    level: null, reachedCap: null, nature: null, ability: null, shiny: false, alpha: false,
+    level: null, nature: null, ability: null, shiny: false, alpha: false,
     availBase: true, statsOverride: null, ivs: null, evs: null, evoOverride: null,
   };
 }
@@ -3100,27 +3092,11 @@ function toggleMenu() {
 }
 function closeMenu() { document.getElementById('menuPop').style.display = 'none'; }
 function openSettings() { document.getElementById('settingsOverlay').style.display = 'flex'; closeMenu(); }
-function toggleModeQuick() {
-  state.settings.mode = state.settings.mode === 'level' ? 'cap' : 'level';
-  save(); renderAll();
-}
 function closeModal() {
   for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay']) {
     const elX = document.getElementById(id);
     if (elX) elX.style.display = 'none';
   }
-}
-function raiseCap() {
-  const s = state.settings;
-  const ladder = Array.isArray(s.capLadder) && s.capLadder.length ? s.capLadder : null;
-  let next = null;
-  if (ladder) next = ladder.find(l => l > s.cap);
-  const stepEl = document.getElementById('capStep');
-  const stepVal = stepEl ? parseInt(stepEl.value, 10) : s.capStep;
-  const target = next !== null && next !== undefined ? next : s.cap + Math.max(1, stepVal || 5);
-  s.capHistory.push(target);
-  s.cap = target;
-  save(); renderAll();
 }
 // ── tabs ─────────────────────────────────────────────────────────
 function renderTabs() {
@@ -3674,15 +3650,6 @@ function parseSav(buf) {
   return { format: 'unknown', mode: 'unknown', mons: [] };
 }
 
-function autoReachedCap(level) {
-  if (level == null) return null;
-  const s = state.settings;
-  if (level >= s.cap) return s.cap;
-  let best = null;
-  for (const c of s.capHistory) if (c <= level && (best === null || c > best)) best = c;
-  return best;
-}
-
 let savMons = [];
 let savFormat = '';
 let savMode = '';
@@ -3789,7 +3756,6 @@ function applySavUpdate(e, m) {
   if (m.nature) e.nature = m.nature;
   if (!e.ability && m.ability) e.ability = m.ability;
   if (m.shiny != null) e.shiny = !!m.shiny;
-  e.reachedCap = autoReachedCap(e.level);
   if (evolved) {
     e.avail = e.form ? [e.form] : [];
     const availAb = abilitiesOf(e);
@@ -3821,7 +3787,7 @@ function renderSavPreview() {
   }
   body.appendChild(modeRow);
   body.appendChild(el('div', null, 'Found ' + uniq.length + ' unique Pokémon (' + savMons.length + ' records, ' + savFormat + ').'));
-  body.appendChild(el('div', 'hint', 'Levels, natures & abilities from the save; at-cap suggested from the ladder; unknown species marked ?.'));
+  body.appendChild(el('div', 'hint', 'Levels, natures & abilities from the save; unknown species marked ?.'));
   const tbl = el('table', 'import-result');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
@@ -3857,9 +3823,9 @@ function renderSavPreview() {
     const td2 = document.createElement('td'); td2.textContent = m.level; tr.appendChild(td2);
     const td3 = document.createElement('td'); td3.textContent = m.nature || '—'; tr.appendChild(td3);
     const tdAb = document.createElement('td'); tdAb.textContent = m.ability ? prettyAbility(m.ability) : '—'; tr.appendChild(tdAb);
-    const rc = autoReachedCap(m.level);
     const td4 = document.createElement('td');
-    td4.textContent = rc === null ? 'fresh' : (rc >= state.settings.cap ? 'AT CAP' : 'freed (cap ' + rc + ')');
+    const tgtP = state.settings.levelTarget || 25;
+    td4.textContent = m.level == null ? 'fresh' : (m.level > tgtP ? 'over cap' : (m.level === tgtP ? 'at cap' : 'behind'));
     tr.appendChild(td4);
     const td5 = document.createElement('td');
     if (findBoxMatch(m)) td5.appendChild(el('span', 'hint', 'update '));
@@ -3889,10 +3855,9 @@ function renderSavPreview() {
       if (m.skip || !SPECIES_BY_ID.get(m.nat)) continue;
       const hit = findBoxMatch(m);
       if (hit) { applySavUpdate(hit, m); updated++; continue; }
-      const rc = autoReachedCap(m.level);
       const fid2 = m.form && FORM_BY_ID.has(m.form) ? m.form : null;
       const availM = fid2 ? [fid2] : (m.avail || []);
-      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, reachedCap: rc, nature: m.nature, ability: m.ability || null, shiny: !!m.shiny, ivs: null, evs: null, srcKey: m.srcKey || null });
+      state.box.push({ id: uid++, species: m.nat, form: fid2, avail: availM, level: m.level, nature: m.nature, ability: m.ability || null, shiny: !!m.shiny, ivs: null, evs: null, srcKey: m.srcKey || null });
       added++;
     }
     save(); renderAll(); closeModal();
@@ -3953,7 +3918,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v58'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v62'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
