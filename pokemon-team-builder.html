@@ -3471,7 +3471,11 @@ function decodeMon3(buf, rec, mode, resolver) {
   const rate = rates[nat] || 'medium';
   const level = levelFromExp(exp, rate);
   let natureIdx = rec.pid % 25;
-  if (expMode) natureIdx = (natureIdx ^ (c2[0x12] & 0x1F)) % 25;
+  if (expMode) {
+    const b12 = c2[0x12], b12lang = b12 & 7;
+    const flag = (b12 === 0xFF || b12lang === 0 || b12lang > 6) ? c2[0x14] : b12;
+    natureIdx = natureIdxOf(rec.pid, flag);
+  }
   const oid2 = u32(c2, 4);
   const shiny = (((rec.pid >>> 16) ^ (oid2 >>> 16)) & 0xFFFF) < 8;
   // EVs at 0x38 (hp, atk, def, speed, spatk, spdef), IVs u32 at 0x48 (5-bit groups)
@@ -3494,8 +3498,17 @@ function decodeMon3(buf, rec, mode, resolver) {
 // hasSpecies flag (byte +0x13 & 0x02) clear.
 // decode one 76-byte plaintext BoxPokemon (Soulgold/HnS box AND party layout);
 // null when the slot is empty or invalid
+// Nature = (personality % 25) XOR hiddenNatureModifier (src/pokemon.c: GetNature).
+// The flag byte packs language:3 (bits 0-2) + hiddenNatureModifier:5 (bits 3-7).
+// Soulgold sets POKEMON_NAME_LENGTH=12, so that byte sits at 0x14 (0x12 is nickname
+// padding, 0xFF for short names — reading it gave every mon nature ^ 31).
+function natureIdxOf(pid, flagByte) {
+  const base = pid % 25, mod = (flagByte >> 3) & 0x1F;
+  const idx = base ^ mod;
+  return idx < 25 ? idx : base;
+}
 function decodePlainBoxMon(seg, off, resolver, rates) {
-  if ((seg[off + 0x13] & 0x02) === 0) return null;
+  if ((seg[off + 0x15] & 0x02) === 0) return null; // hasSpecies (flags byte 2, after the 12-byte nickname)
   const pid = u32(seg, off), oid = u32(seg, off + 4);
   const raw = u16(seg, off + 0x20) & 0x7FF;
   if (!raw) return null;
@@ -3506,8 +3519,8 @@ function decodePlainBoxMon(seg, off, resolver, rates) {
   const rate = rates[nat] || 'medium';
   const level = levelFromExp(exp, rate);
   if (level < 1 || level > 100) return null;
-  const natureIdx = (pid % 25) ^ (seg[off + 0x12] & 0x1F);
-  const shiny = (seg[off + 0x1D] & 0x40) !== 0 || ((((pid >>> 16) ^ (oid >>> 16)) & 0xFFFF) < 8);
+  const natureIdx = natureIdxOf(pid, seg[off + 0x14]);
+  const shiny = (seg[off + 0x1F] & 0x40) !== 0 || ((((pid >>> 16) ^ (oid >>> 16)) & 0xFFFF) < 8);
   const ivWord = u32(seg, off + 0x28);
   const ivs = [ivWord & 31, (ivWord >> 5) & 31, (ivWord >> 10) & 31, (ivWord >> 20) & 31, (ivWord >> 25) & 31, (ivWord >> 15) & 31];
   const evs = [seg[off + 0x18], seg[off + 0x19], seg[off + 0x1A], seg[off + 0x1C], seg[off + 0x1D], seg[off + 0x1B]];
@@ -3578,7 +3591,7 @@ function scanSoulgoldParty(buf, byLogical, skipSectors, resolver, rates) {
   const recOk = o => {
     if (o + 96 > buf.length) return false;
     if (u32(buf, o) === 0) return false;
-    if ((buf[o + 0x13] & 0x02) === 0) return false;
+    if ((buf[o + 0x15] & 0x02) === 0) return false;
     const raw = u16(buf, o + 0x20) & 0x7FF;
     if (!raw) return false;
     const nat = resolver.resolve(raw);
@@ -3922,7 +3935,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v64'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v65'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
