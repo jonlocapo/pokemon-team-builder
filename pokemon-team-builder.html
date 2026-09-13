@@ -2435,6 +2435,7 @@ function evolveEntry(id) {
 //  UI: edit modal
 // ══════════════════════════════════════════════════════════════════
 let editEntryId = null;
+let editClosing = false; // Done pressed: apply pending edits but don't re-render the modal
 function entryEditorFields(body, entry, after) {
   const e = entry;
   if (!entry.species || !SPECIES_BY_ID.get(entry.species)) return;
@@ -2629,6 +2630,7 @@ function entryEditorFields(body, entry, after) {
 
 function openEdit(id, branches) {
   editEntryId = id;
+  editClosing = false;
   const e = state.box.find(x => x.id === id);
   if (!e) return;
   const body = document.getElementById('editBody');
@@ -2657,7 +2659,7 @@ function openEdit(id, branches) {
     document.getElementById('editOverlay').style.display = 'flex';
     return;
   }
-  entryEditorFields(body, e, () => { save(); renderAll(); openEdit(e.id); });
+  entryEditorFields(body, e, () => { save(); renderAll(); if (!editClosing) openEdit(e.id); });
   const exf = el('div', 'field');
   exf.appendChild(el('label', null, 'Team selection'));
   const exBtn = el('button', e.excluded ? 'danger' : 'sec', e.excluded ? '⛔ Excluded from team building — click to include' : 'Exclude from team building');
@@ -2710,7 +2712,10 @@ function openEdit(id, branches) {
   const del = el('button', 'danger', 'Remove from box');
   del.onclick = () => { state.box = state.box.filter(x => x.id !== e.id); save(); renderAll(); closeModal(); };
   const done = el('button', '', 'Done');
-  done.onclick = closeModal;
+  // mousedown runs before a focused input's blur/change; that change would re-render
+  // the modal and replace this button, so the click never landed. Flag first, then close.
+  done.onmousedown = () => { editClosing = true; };
+  done.onclick = () => { editClosing = true; closeModal(); };
   acts.appendChild(del); acts.appendChild(done);
   body.appendChild(acts);
   document.getElementById('editOverlay').style.display = 'flex';
@@ -3953,7 +3958,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v67'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v68'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
