@@ -508,14 +508,20 @@ const ABILITY_DEFS = {
   'aerilate':{power:1.2,stabOverride:'flying'}, 'galvanize':{power:1.2,stabOverride:'electric'},
   'normalize':{power:1.2,stabOverride:'normal'},
   'technician':{power:1.15}, 'protean':{power:1.15}, 'libero':{power:1.15}, 'download':{power:1.25}, // +1 stage to the better side, nearly always live
-  'moxie':{power:1.05}, 'beast-boost':{power:1.05}, 'soul-heart':{power:1.05}, 'chilling-neigh':{power:1.05},
+  // KO-based stat boosters: Protosynthesis-style highest-base-stat boost, but 1.3x for all
+  // (no weather needed — a KO is cheaper to line up than a field, hence lesser than 1.5x)
+  'moxie':{topStat:{mult:1.3,speMult:1.3}}, 'beast-boost':{topStat:{mult:1.3,speMult:1.3}},
+  'soul-heart':{topStat:{mult:1.3,speMult:1.3}}, 'chilling-neigh':{topStat:{mult:1.3,speMult:1.3}},
+  'grim-neigh':{topStat:{mult:1.3,speMult:1.3}},
   'pickup':{utility:3}, // out-of-battle item farming: a small passive bonus for the whole team
-  'grim-neigh':{power:1.05}, 'defiant':{power:1.05}, 'competitive':{power:1.05},
-  'speed-boost':{spe:1.1}, 'quick-feet':{spe:1.05}, 'gale-wings':{spe:1.2}, // +1 priority flying while full HP: an effective speed leap
+  'defiant':{power:1.05}, 'competitive':{power:1.05},
+  'speed-boost':{spe:2}, // +1 Spe every turn: by the time it matters it's effectively doubled, 'quick-feet':{spe:1.05}, 'gale-wings':{spe:1.2}, // +1 priority flying while full HP: an effective speed leap
   // weather-dependent abilities: neutral on their own, boosted by WEATHER_BONUSES when the box's setter activates the weather
   'sand-rush':{}, 'slush-rush':{}, 'chlorophyll':{}, 'swift-swim':{}, 'sand-force':{}, 'sand-veil':{},
   'snow-cloak':{}, 'ice-body':{}, 'rain-dish':{}, 'hydration':{}, 'solar-power':{}, 'flower-gift':{}, 'leaf-guard':{},
-  'forecast':{}, 'harvest':{}, 'protosynthesis':{}, 'orichalcum-pulse':{setsWeather:'sun'}, // Gen 9 + Forecast/Harvest/Orichalcum from the weather-affected set
+  'forecast':{}, 'harvest':{hp:1.15}, 'protosynthesis':{}, 'orichalcum-pulse':{setsWeather:'sun'}, // Gen 9 + Forecast/Harvest/Orichalcum from the weather-affected set
+  // terrain package (mirrors weather): setters + terrain-live abilities
+  'quark-drive':{}, 'surge-surfer':{}, 'electric-surge':{setsTerrain:'electric'}, 'hadron-engine':{setsTerrain:'electric'},
   // weather setters: activate the box's weather during build time
   'sand-stream':{setsWeather:'sand'}, 'sand-spit':{setsWeather:'sand'}, 'snow-warning':{setsWeather:'snow'},
   'drought':{setsWeather:'sun'}, 'desolate-land':{setsWeather:'sun'}, 'drizzle':{setsWeather:'rain'}, 'primordial-sea':{setsWeather:'rain'},
@@ -559,16 +565,23 @@ const WEATHER_SETTERS = {
   'orichalcum-pulse': 'sun',
 };
 const WEATHER_BONUSES = {
-  sand: { 'sand-rush': { spe: 2 }, 'sand-force': { power: 1.2 }, 'sand-veil': { def: 1.3, spd: 1.3 },
-          'harvest': { utility: 1 } },
-  snow: { 'slush-rush': { spe: 2 }, 'ice-body': { hp: 1.15 }, 'snow-cloak': { def: 1.3, spd: 1.3 },
-          'ice-face': { hp: 1.3 }, 'harvest': { utility: 1 } },
-  sun:  { 'chlorophyll': { spe: 2 }, 'solar-power': { spa: 1.5 }, 'flower-gift': { power: 1.25 },
-          'leaf-guard': { hp: 1.05 }, 'dry-skin': { hp: 0.85 },
-          'harvest': { utility: 2 },
-          'protosynthesis': { overall: 1.15 }, 'orichalcum-pulse': { atk: 1.3 } },
-  rain: { 'swift-swim': { spe: 2 }, 'rain-dish': { hp: 1.15 }, 'hydration': { hp: 1.05 },
-          'dry-skin': { hp: 1.2 }, 'harvest': { utility: 1 } },
+  sand: { 'sand-rush': { spe: 2 }, 'sand-force': { power: 1.3 }, 'sand-veil': { def: 1.3, spd: 1.3 } },
+  snow: { 'slush-rush': { spe: 2 }, 'ice-body': { hp: 1.2 }, 'snow-cloak': { def: 1.3, spd: 1.3 },
+          'ice-face': { hp: 1.5 } },
+  sun:  { 'chlorophyll': { spe: 2 }, 'solar-power': { spa: 1.5, hp: 0.85 }, 'flower-gift': { atk: 1.5, spd: 1.5 },
+          'leaf-guard': { hp: 1.15 }, 'dry-skin': { hp: 0.85 },
+          'harvest': { hp: 1.5 },
+          'protosynthesis': { topStat: { mult: 1.5, speMult: 1.3 } }, 'orichalcum-pulse': { atk: 1.3 } },
+  rain: { 'swift-swim': { spe: 2 }, 'rain-dish': { hp: 1.2 }, 'hydration': { hp: 1.15 },
+          'dry-skin': { hp: 1.2 } },
+};
+// Terrain package: Electric Surge / Hadron Engine set it, Quark Drive + Surge Surfer go
+// live while it is up (Hadron Engine also boosts its own SpA there).
+let ACTIVE_TERRAIN = null;
+const TERRAIN_SETTERS = { 'electric-surge': 'electric', 'hadron-engine': 'electric' };
+const TERRAIN_BONUSES = {
+  electric: { 'quark-drive': { topStat: { mult: 1.5, speMult: 1.3 } },
+              'surge-surfer': { spe: 2 }, 'hadron-engine': { spa: 1.3 } },
 };
 
 function prettyAbility(name){ return ABILITY_LABEL[name.replace(/^H:/,'')] || (name || '').replace(/^H:/,'').split('-').map(w=>w?w[0].toUpperCase()+w.slice(1):w).join(' '); }
@@ -977,9 +990,17 @@ function descendantsOf(id, variant) {
 function abilityDef(entry) {
   const key = (entry.ability || '').replace(/^H:/, '');
   const base = ABILITY_DEFS[key];
-  if (!base || !ACTIVE_WEATHER) return base;
-  const wb = WEATHER_BONUSES[ACTIVE_WEATHER] && WEATHER_BONUSES[ACTIVE_WEATHER][key];
-  return wb ? Object.assign({}, base, wb) : base;
+  if (!base) return base;
+  let out = base;
+  if (ACTIVE_WEATHER) {
+    const wb = WEATHER_BONUSES[ACTIVE_WEATHER] && WEATHER_BONUSES[ACTIVE_WEATHER][key];
+    if (wb) out = Object.assign({}, out, wb);
+  }
+  if (ACTIVE_TERRAIN) {
+    const tb = TERRAIN_BONUSES[ACTIVE_TERRAIN] && TERRAIN_BONUSES[ACTIVE_TERRAIN][key];
+    if (tb) out = Object.assign({}, out, tb);
+  }
+  return out;
 }
 
 // Real-stat computation from a caught mon's level/IVs/EVs (standard stat formula),
@@ -995,7 +1016,9 @@ function realStatsOf(entry, form) {
     if (ab.spd) base[4] = Math.round(base[4] * ab.spd);
     if (ab.spdFn) base[4] = Math.round(ab.spdFn(base[4]));
     if (ab.spe) base[5] = Math.round(base[5] * ab.spe);
+    applyTopStat(ab, base);
   }
+  applyWeatherStats(entry, form, base);
   const L = Math.max(1, Math.min(100, entry.level || 1));
   const ivs = entry.ivs || [0, 0, 0, 0, 0, 0];
   const evs = entry.evs || [0, 0, 0, 0, 0, 0];
@@ -1012,6 +1035,23 @@ function realStatsOf(entry, form) {
     out[i] = v;
   }
   return out;
+}
+// Protosynthesis / Quark Drive / the KO family: multiply the highest base stat, tie
+// priority Atk -> Def -> SpA -> SpD -> Spe -> HP; Speed uses speMult when provided.
+function applyTopStat(ab, base) {
+  if (!ab || !ab.topStat) return;
+  const order = [1, 2, 3, 4, 5, 0];
+  let idx = 0, best = -1;
+  for (const i of order) if (base[i] > best) { best = base[i]; idx = i; }
+  const mult = idx === 5 ? (ab.topStat.speMult || ab.topStat.mult) : ab.topStat.mult;
+  base[idx] = Math.round(base[idx] * mult);
+}
+// Weather stat rules: sandstorm raises Rock SpD 1.5x, snow raises Ice Def 1.5x.
+function applyWeatherStats(entry, form, base) {
+  if (!ACTIVE_WEATHER) return;
+  const types = typesOf(entry, form);
+  if (ACTIVE_WEATHER === 'sand' && types.includes('rock')) base[4] = Math.round(base[4] * 1.5);
+  if (ACTIVE_WEATHER === 'snow' && types.includes('ice')) base[2] = Math.round(base[2] * 1.5);
 }
 function effectiveStats(entry, form) {
   if (entry.level != null && entry.ivs && entry.evs) return realStatsOf(entry, form);
@@ -1030,7 +1070,9 @@ function effectiveStats(entry, form) {
     if (ab.spd) base[4] = Math.round(base[4] * ab.spd);
     if (ab.spdFn) base[4] = Math.round(ab.spdFn(base[4]));
     if (ab.spe) base[5] = Math.round(base[5] * ab.spe);
+    applyTopStat(ab, base);
   }
+  applyWeatherStats(entry, form, base);
   return base;
 }
 
@@ -1161,9 +1203,12 @@ function classifyRole(v) {
 function computeProfiles() {
   const box = state.box;
   ACTIVE_WEATHER = null;
+  ACTIVE_TERRAIN = null;
   for (const e of box) {
     const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')];
-    if (ab && ab.setsWeather) { ACTIVE_WEATHER = ab.setsWeather; break; }
+    if (ab && ab.setsWeather && !ACTIVE_WEATHER) ACTIVE_WEATHER = ab.setsWeather;
+    if (ab && ab.setsTerrain && !ACTIVE_TERRAIN) ACTIVE_TERRAIN = ab.setsTerrain;
+    if (ACTIVE_WEATHER && ACTIVE_TERRAIN) break;
   }
   // evolution status pre-pass.
   // Goal model: a mon is DESIGNATED when it is a necessary evolver — it can evolve AND at
@@ -1233,9 +1278,6 @@ function computeProfiles() {
     const atk2 = 2 * st[1] * atkMult + 36, spa2 = 2 * st[3] * spaMult + 36;
     const def2 = 2 * st[2] + 36;
     let spd2 = 2 * st[4] + 36;
-    // sandstorm raises Rock types' SpD, snow raises Ice types' SpD
-    if (ACTIVE_WEATHER === 'sand' && typesNow.includes('rock')) spd2 *= 1.5;
-    if (ACTIVE_WEATHER === 'snow' && typesNow.includes('ice')) spd2 *= 1.5;
     const sf = CAP_SF[Math.max(0, Math.min(255, Math.round(st[5]))) + 1] || 0;
     const TM = (sf + CAP_TURNS) / (1 - sf + CAP_TURNS);
     const PS = capScale(atk2 * TM, CAP.PS_MEAN, CAP.PS_SD);
@@ -2143,6 +2185,10 @@ function renderBox() {
   if (ACTIVE_WEATHER) {
     summary.appendChild(document.createTextNode(' · '));
     summary.appendChild(mk(1, 'weather ' + ACTIVE_WEATHER + ' active', 'var(--info)'));
+  }
+  if (ACTIVE_TERRAIN) {
+    summary.appendChild(document.createTextNode(' · '));
+    summary.appendChild(mk(1, 'terrain ' + ACTIVE_TERRAIN + ' active', 'var(--info)'));
   }
   const orderSel = document.getElementById('boxOrder');
   const order = orderSel ? orderSel.value : 'dex';
@@ -3958,7 +4004,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v68'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v69'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
