@@ -542,12 +542,15 @@ const ABILITY_DEFS = {
   'ice-face':{hp:1.15}, 'thick-fat':{chart:{fire:.5,ice:.5}}, // chart-only: halved fire/ice damage
   'fur-coat':{defFn:b=>Math.min(4.5,2+72/b)*b}, 'ice-scales':{spdFn:b=>Math.min(4.5,2+72/b)*b},
   'filter':{bulk:1.15}, 'solid-rock':{bulk:1.15}, 'prism-armor':{bulk:1.15},
-  'intimidate':{def:1.3}, 'static':{def:1.1}, 'flame-body':{def:1.1}, 'effect-spore':{def:1.15}, 'unaware':{bulk:1.15}, 'fluffy':{defFn:b=>Math.min(4.5,2+72/b)*b,chart:{fire:2}},
+  'intimidate':{def:1.3}, 'unaware':{bulk:1.15},
+  // contact-punish family (paralysis/burn/poison/sleep-dust/infatuation/speed-drop/chip):
+  // they all make the CONTACTING attacker pay, so they buy a little physical bulk
+  'static':{def:1.1}, 'flame-body':{def:1.1}, 'effect-spore':{def:1.15}, 'poison-point':{def:1.1},
+  'cute-charm':{def:1.1}, 'gooey':{def:1.1}, 'tangling-hair':{def:1.1}, 'rough-skin':{def:1.1}, 'iron-barbs':{def:1.1}, 'fluffy':{defFn:b=>Math.min(4.5,2+72/b)*b,chart:{fire:2}},
   'dry-skin':{hp:1.1,chart:{water:0,fire:1.25}},
   'immunity':{hp:1.05}, 'insomnia':{hp:1.05}, 'vital-spirit':{hp:1.05}, 'limber':{hp:1.05}, 'own-tempo':{hp:1.05},
   'water-veil':{hp:1.05}, 'oblivious':{hp:1.05}, 'inner-focus':{hp:1.05}, 'sweet-veil':{hp:1.05},
   'clear-body':{overall:1.05}, 'white-smoke':{overall:1.05}, 'full-metal-body':{overall:1.05}, // stat-drop immunity: tiny overall buff
-  'rough-skin':{overall:1.05}, 'iron-barbs':{overall:1.05}, // contact chip: flat value, no stat scaling
   'own-tempo':{hp:1.05, sideTypes:{atk:['normal','dragon'], spa:['grass']}}, // Petal Dance / Thrash / Outrage spam: 1.15 on the matching side+type
   'soundproof':{hp:1.05}, 'bulletproof':{hp:1.05},
   'water-absorb':{chart:{water:0}}, 'volt-absorb':{chart:{electric:0}}, 'lightning-rod':{chart:{electric:0}},
@@ -3950,7 +3953,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v57'; const BUILD_TS = '2026-09-06';
+const BUILD_VER = 'v58'; const BUILD_TS = '2026-09-06';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
