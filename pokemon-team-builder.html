@@ -540,6 +540,7 @@ const ABILITY_DEFS = {
   'cute-charm':{def:1.1}, 'gooey':{def:1.1}, 'tangling-hair':{def:1.1}, 'rough-skin':{def:1.15}, 'iron-barbs':{def:1.15}, 'fluffy':{defFn:b=>Math.min(4.5,2+72/b)*b,chart:{fire:2}},
   'dry-skin':{hp:1.1,chart:{water:0,fire:1.25}},
   'immunity':{hp:1.05}, 'insomnia':{hp:1.05}, 'vital-spirit':{hp:1.05}, 'limber':{hp:1.05}, 'own-tempo':{hp:1.05},
+  'overcoat':{}, // weather-damage immunity is applied by the field rules (see SAND_IMMUNE_ABILITIES)
   'water-veil':{hp:1.05}, 'oblivious':{hp:1.05}, 'inner-focus':{hp:1.05}, 'sweet-veil':{hp:1.05},
   'clear-body':{overall:1.05}, 'white-smoke':{overall:1.05}, 'full-metal-body':{overall:1.05}, // stat-drop immunity: tiny overall buff
   'neutralizing-gas':{overall:1.15}, // suppresses every other ability on the field: flat universal value
@@ -1046,12 +1047,48 @@ function applyTopStat(ab, base) {
   const mult = idx === 5 ? (ab.topStat.speMult || ab.topStat.mult) : ab.topStat.mult;
   base[idx] = Math.round(base[idx] * mult);
 }
-// Weather stat rules: sandstorm raises Rock SpD 1.5x, snow raises Ice Def 1.5x.
+// Field offense multipliers by the attacker's type: rain boosts Water moves 1.5x and
+// weakens Fire 0.5x; sun the reverse. Walking Wake (1009) keeps its Water boost in sun —
+// Hydro Steam is powered up by sunlight instead of weakened.
+function weatherPowerMult(entry, form) {
+  if (!ACTIVE_WEATHER) return 1;
+  const types = typesOf(entry, form);
+  if (ACTIVE_WEATHER === 'rain') {
+    let m = 1;
+    if (types.includes('water')) m *= 1.5;
+    if (types.includes('fire')) m *= 0.5;
+    return m;
+  }
+  if (ACTIVE_WEATHER === 'sun') {
+    let m = 1;
+    if (types.includes('fire')) m *= 1.5;
+    if (types.includes('water')) m *= (entry.species === 1009 ? 1.5 : 0.5);
+    return m;
+  }
+  return 1;
+}
+// Field stat rules, weather-wide: sandstorm raises Rock SpD 1.5x and chips HP 0.9x for
+// everything not Rock/Ground/Steel or weather-immune (Overcoat / Magic Guard / a sand
+// ability); snow raises Ice Def 1.5x and gives everyone SpA 1.2x (Blizzard accuracy);
+// rain gives Electric/Flying 1.3x SpA (Thunder / Hurricane); sun gives Grass 1.3x SpA
+// (Solar Beam).
+const SAND_IMMUNE_ABILITIES = ['sand-stream', 'sand-spit', 'sand-veil', 'sand-rush', 'sand-force', 'overcoat', 'magic-guard'];
 function applyWeatherStats(entry, form, base) {
   if (!ACTIVE_WEATHER) return;
   const types = typesOf(entry, form);
-  if (ACTIVE_WEATHER === 'sand' && types.includes('rock')) base[4] = Math.round(base[4] * 1.5);
-  if (ACTIVE_WEATHER === 'snow' && types.includes('ice')) base[2] = Math.round(base[2] * 1.5);
+  if (ACTIVE_WEATHER === 'sand') {
+    if (types.includes('rock')) base[4] = Math.round(base[4] * 1.5);
+    const key = (entry.ability || '').replace(/^H:/, '');
+    if (!types.some(t => t === 'rock' || t === 'ground' || t === 'steel') && !SAND_IMMUNE_ABILITIES.includes(key)) {
+      base[0] = Math.round(base[0] * 0.9);
+    }
+  }
+  if (ACTIVE_WEATHER === 'snow') {
+    if (types.includes('ice')) base[2] = Math.round(base[2] * 1.5);
+    base[3] = Math.round(base[3] * 1.2);
+  }
+  if (ACTIVE_WEATHER === 'rain' && (types.includes('electric') || types.includes('flying'))) base[3] = Math.round(base[3] * 1.3);
+  if (ACTIVE_WEATHER === 'sun' && types.includes('grass')) base[3] = Math.round(base[3] * 1.3);
 }
 function effectiveStats(entry, form) {
   if (entry.level != null && entry.ivs && entry.evs) return realStatsOf(entry, form);
@@ -1086,6 +1123,10 @@ function defMults(entry, form) {
     let m = 1;
     for (const ty of types) { const x = TYPE_CHART[t][ty]; if (x !== undefined) m *= x; }
     if (ab && ab.chart && ab.chart[t] !== undefined) m *= ab.chart[t];
+    // weather chart, everyone: rain weakens Fire 0.5x and strengthens Water 1.5x, sun the
+    // reverse (symmetric — the opposing side sees the same multipliers)
+    if (ACTIVE_WEATHER === 'rain') { if (t === 'fire') m *= 0.5; else if (t === 'water') m *= 1.5; }
+    else if (ACTIVE_WEATHER === 'sun') { if (t === 'water') m *= 0.5; else if (t === 'fire') m *= 1.5; }
     if (ab && ab.wonderGuard && m <= 1) m = 0; // wonder guard: only super-effective damage lands
     out[i] = m;
   }
@@ -1272,8 +1313,9 @@ function computeProfiles() {
     // (sheer force, …) scale the sweeping axes.
     const typesNow = typesOf(e, form);
     const sideCond = (side) => (ab && ab.sideTypes && ab.sideTypes[side] && ab.sideTypes[side].some(t => typesNow.includes(t))) ? (ab.sideMult || 1.15) : 1;
-    const atkMult = (ab && ab.atk ? ab.atk : (ab && ab.power ? ab.power : 1)) * sideCond('atk');
-    const spaMult = (ab && ab.spa ? ab.spa : (ab && ab.power ? ab.power : 1)) * sideCond('spa');
+    const wPow = weatherPowerMult(e, form);
+    const atkMult = (ab && ab.atk ? ab.atk : (ab && ab.power ? ab.power : 1)) * sideCond('atk') * wPow;
+    const spaMult = (ab && ab.spa ? ab.spa : (ab && ab.power ? ab.power : 1)) * sideCond('spa') * wPow;
     const hp2 = 2 * st[0] + 141;
     const atk2 = 2 * st[1] * atkMult + 36, spa2 = 2 * st[3] * spaMult + 36;
     const def2 = 2 * st[2] + 36;
@@ -4056,7 +4098,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v69'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v70'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
