@@ -1293,6 +1293,15 @@ function computeProfiles() {
              types: typesOf(e, form), defM: defMults(e, form), offBestArr: offBest(e, form),
              isMega: isMegaFormId(form) };
   };
+  // buildVariant reads ACTIVE_WEATHER/ACTIVE_TERRAIN through abilityDef/typesOf; this
+  // renders a variant under a different field context (the team-conditional alternates).
+  const buildVariantCtx = (e, form, weather, terrain) => {
+    const w0 = ACTIVE_WEATHER, t0 = ACTIVE_TERRAIN;
+    ACTIVE_WEATHER = weather; ACTIVE_TERRAIN = terrain;
+    const v = buildVariant(e, form);
+    ACTIVE_WEATHER = w0; ACTIVE_TERRAIN = t0;
+    return v;
+  };
   for (const e of box) {
     const cap = levelStatusOf(e);
     const evoStatus = status.get(e.id);
@@ -1330,6 +1339,29 @@ function computeProfiles() {
       v.methodCode = mf.code;
       v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * overallMult;
       v.role = classifyRole(v);
+    }
+    // Team-conditional field: a field bonus only applies when a setter is actually ON the
+    // chosen team, so while a field is live keep a no-field copy of every variant (rock
+    // SpD / ice Def rules and ability bonuses alike), carrying the same post-processed
+    // fields. The search then pays for the setter's slot instead of getting the field free.
+    if (ACTIVE_WEATHER || ACTIVE_TERRAIN) for (const v of variants) {
+      const vf = v.form === null ? BASE_FORM : v.form;
+      const alts = [];
+      if (ACTIVE_WEATHER) alts.push(['altNoW', null, ACTIVE_TERRAIN]);
+      if (ACTIVE_TERRAIN) alts.push(['altNoT', ACTIVE_WEATHER, null]);
+      if (ACTIVE_WEATHER && ACTIVE_TERRAIN) alts.push(['altNoWT', null, null]);
+      for (const [key, w, t] of alts) {
+        const av = buildVariantCtx(e, vf, w, t);
+        const w0 = ACTIVE_WEATHER, t0 = ACTIVE_TERRAIN;
+        ACTIVE_WEATHER = w; ACTIVE_TERRAIN = t;
+        const ov = abilityDef(e) && abilityDef(e).overall ? abilityDef(e).overall : 1;
+        ACTIVE_WEATHER = w0; ACTIVE_TERRAIN = t0;
+        av.potential = pot;
+        av.methodCode = mf.code;
+        av.monScore = ((av.baseScore + 2.5 * av.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * ov;
+        av.role = classifyRole(av);
+        v[key] = av;
+      }
     }
     const best = variants.reduce((a, v) => v.monScore > a.monScore ? v : a, variants[0]);
     profiles.set(e.id, {
@@ -1457,7 +1489,19 @@ function typeOverlapPenalty(count, pair) {
 function scoreTeam(team, profiles) {
   const w = state.settings.weights, f = state.settings.factors;
   const parts = { stats:0, statBalance:0, typing:0, typeBalance:0, offense:0, capEvo:0 };
-  const picked = team.map(t => { const prof = profiles.get(t.e.id); return { t, prof, v: prof.variantFor(t.form) }; });
+  // Team-conditional field: weather/terrain is live only when a setter is ON this team,
+  // so a team without one falls back to each member's no-field variant. This is what
+  // makes the optimizer trade a slot for the setter instead of getting it for free.
+  const abOf = t => ABILITY_DEFS[(t.e.ability || '').replace(/^H:/, '')];
+  const hasW = team.some(t => { const ab = abOf(t); return ab && ab.setsWeather; });
+  const hasT = team.some(t => { const ab = abOf(t); return ab && ab.setsTerrain; });
+  const fieldVariant = v => {
+    if (hasW && hasT) return v;
+    if (!hasW && !hasT) return v.altNoWT || v.altNoW || v.altNoT || v;
+    if (!hasW) return v.altNoW || v;
+    return v.altNoT || v;
+  };
+  const picked = team.map(t => { const prof = profiles.get(t.e.id); return { t, prof, v: fieldVariant(prof.variantFor(t.form)) }; });
   const ps = picked.map(x => x.v);
   // 1. base stats — the shiny line priority is TEAM context only: a shiny gets its
   // ×1.4 when a non-shiny same-species/evolution-line TEAMMATE is present, so it can
@@ -1879,10 +1923,18 @@ function searchExactTeams(opts) {
   for (const e of box) {
     const prof = profiles.get(e.id);
     const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')];
-    for (const v of prof.variants) all.push({
-      e, prof, v, key: identKey({ e, form: v.form }), util: (ab && ab.utility) || 0,
-      stat: v.monScore, ts: v.typeScore, off: v.offBestArr, ax: [v.PS, v.SS, v.PT, v.ST], roleIdx: ROLES.indexOf(v.role),
-    });
+    for (const v of prof.variants) {
+      // bound inputs take the best field context per candidate so pruning stays
+      // admissible even though a team is scored under its own setters' field
+      const ctxs = [v, v.altNoW, v.altNoT, v.altNoWT].filter(Boolean);
+      const maxNum = get => Math.max(...ctxs.map(get));
+      const maxArr = get => { const a = get(ctxs[0]).slice(); for (const c of ctxs.slice(1)) { const b = get(c); for (let i = 0; i < a.length; i++) if (b[i] > a[i]) a[i] = b[i]; } return a; };
+      all.push({
+        e, prof, v, key: identKey({ e, form: v.form }), util: (ab && ab.utility) || 0,
+        stat: maxNum(c => c.monScore), ts: maxNum(c => c.typeScore), off: maxArr(c => c.offBestArr),
+        ax: maxArr(c => [c.PS, c.SS, c.PT, c.ST]), roleIdx: ROLES.indexOf(v.role),
+      });
+    }
   }
   // shortlist
   const keep = new Map();
@@ -2184,11 +2236,11 @@ function renderBox() {
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'terminal').length, 'done evolving', 'var(--muted)'));
   if (ACTIVE_WEATHER) {
     summary.appendChild(document.createTextNode(' · '));
-    summary.appendChild(mk(1, 'weather ' + ACTIVE_WEATHER + ' active', 'var(--info)'));
+    summary.appendChild(mk(1, 'weather ' + ACTIVE_WEATHER + ' (setter must be in team)', 'var(--info)'));
   }
   if (ACTIVE_TERRAIN) {
     summary.appendChild(document.createTextNode(' · '));
-    summary.appendChild(mk(1, 'terrain ' + ACTIVE_TERRAIN + ' active', 'var(--info)'));
+    summary.appendChild(mk(1, 'terrain ' + ACTIVE_TERRAIN + ' (setter must be in team)', 'var(--info)'));
   }
   const orderSel = document.getElementById('boxOrder');
   const order = orderSel ? orderSel.value : 'dex';
