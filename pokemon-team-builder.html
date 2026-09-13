@@ -208,6 +208,8 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 
 .team-card { border: 2px solid var(--ink2); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; background: var(--paper2); box-shadow: 2px 2px 0 rgba(51,48,42,.12); }
 .team-card.best { border-color: var(--warn); box-shadow: 3px 3px 0 rgba(176,136,42,.22); }
+.team-card.chosen { border-color: var(--info); box-shadow: 3px 3px 0 rgba(58,110,150,.22); }
+.team-card.chosen .team-rank { color: var(--info); }
 .team-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .team-rank { font-weight: 800; font-size: 14px; color: var(--warn); font-family: var(--hand); }
 .team-rank.alt { color: var(--muted); }
@@ -418,6 +420,18 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
       <button class="sec sm" onclick="closeModal()">✕</button>
     </div>
     <div class="modal-body" id="massBody"></div>
+  </div>
+</div>
+<div class="overlay" id="teamLevelsOverlay" style="display:none" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Chosen team levels</div>
+        <div class="modal-sub">One level per line, in team order — a blank line leaves that member alone. Swap teams, paste the new levels, apply.</div>
+      </div>
+      <button class="sec sm" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="teamLevelsBody"></div>
   </div>
 </div>
 <div class="overlay" id="savOverlay" style="display:none" onclick="if(event.target===this)closeModal()">
@@ -686,6 +700,7 @@ let state = {
   activeId: 1,
   settings: null,
   box: [],
+  chosenTeam: null,   // [{id, form}] — the team in use; bulk level edits target it
 };
 function linkTab() {
   const t = state.tabs.find(x => x.id === state.activeId) || state.tabs[0];
@@ -693,10 +708,11 @@ function linkTab() {
   state.activeId = t.id;
   state.settings = t.settings;
   state.box = t.box;
+  state.chosenTeam = Array.isArray(t.chosenTeam) ? t.chosenTeam : null;
 }
 function syncActiveTab() {
   const t = state.tabs.find(x => x.id === state.activeId);
-  if (t) { t.settings = state.settings; t.box = state.box; }
+  if (t) { t.settings = state.settings; t.box = state.box; t.chosenTeam = state.chosenTeam; }
 }
 function mergeSettings(saved) {
   const def = DEFAULT_SETTINGS();
@@ -778,7 +794,7 @@ function load() {
     let tabs = [];
     if (s && Array.isArray(s.tabs)) {
       tabs = s.tabs.filter(t => t && Array.isArray(t.box))
-        .map(t => ({ id: Number(t.id) || 0, name: String(t.name || 'Run').slice(0, 40), settings: mergeSettings(t.settings), box: t.box }));
+        .map(t => ({ id: Number(t.id) || 0, name: String(t.name || 'Run').slice(0, 40), settings: mergeSettings(t.settings), box: t.box, chosenTeam: Array.isArray(t.chosenTeam) ? t.chosenTeam : null }));
     } else if (s && Array.isArray(s.box)) {
       // pre-tabs save: one run, everything preserved
       tabs = [{ id: 0, name: 'Run 1', settings: mergeSettings(s.settings), box: s.box }];
@@ -2399,6 +2415,54 @@ function renderMonCard(e, p) {
 function isVerticalMode() {
   return window.matchMedia && window.matchMedia('(max-width: 1050px)').matches;
 }
+// The team currently in use (stored per tab as a snapshot of its slots). It renders as
+// its own card and is the target of the bulk level editor; unchooosing clears it.
+function chosenTeamResult() {
+  if (!Array.isArray(state.chosenTeam) || !state.chosenTeam.length) return null;
+  const team = state.chosenTeam
+    .map(c => { const e = state.box.find(x => x.id === c.id); return e ? { e, form: c.form } : null; })
+    .filter(Boolean);
+  if (!team.length) return null;
+  return { team, score: scoreTeam(team, computeProfiles()) };
+}
+
+function openTeamLevels() {
+  const chosen = chosenTeamResult();
+  if (!chosen) return;
+  const body = document.getElementById('teamLevelsBody');
+  body.innerHTML = '';
+  body.appendChild(el('div', 'hint', chosen.team.map((t, i) => (i + 1) + '. ' + dispName(t.e) + (t.e.level ? ' — Lv' + t.e.level : ' — no level')).join('   ·   ')));
+  const ta = document.createElement('textarea');
+  ta.rows = chosen.team.length + 1;
+  ta.value = chosen.team.map(t => t.e.level || '').join('\n');
+  body.appendChild(ta);
+  const acts = el('div', 'modal-actions');
+  const tgt = state.settings.levelTarget || 25;
+  const allTgt = el('button', 'sec', 'All to target (' + tgt + ')');
+  allTgt.title = 'Set every member of the chosen team to the current target level';
+  allTgt.onclick = () => {
+    for (const t of chosen.team) t.e.level = tgt;
+    save(); renderAll();
+    openTeamLevels();
+  };
+  acts.appendChild(allTgt);
+  const apply = el('button', '', 'Apply levels');
+  apply.onclick = () => {
+    const lines = String(ta.value).split('\n');
+    chosen.team.forEach((t, i) => {
+      const v = parseInt((lines[i] || '').trim(), 10);
+      if (!isNaN(v)) t.e.level = Math.max(1, Math.min(100, v));
+    });
+    save(); renderAll(); closeModal();
+  };
+  acts.appendChild(apply);
+  const done = el('button', 'sec', 'Done');
+  done.onclick = closeModal;
+  acts.appendChild(done);
+  body.appendChild(acts);
+  document.getElementById('teamLevelsOverlay').style.display = 'flex';
+}
+
 function renderTeams() {
   const vertical = isVerticalMode();
   // vertical rests collapsed (sticky footer that expands); horizontal never collapses
@@ -2412,23 +2476,42 @@ function renderTeams() {
   const dt = Math.round(performance.now() - t0);
   const list = document.getElementById('teamList');
   list.innerHTML = '';
-  if (!results.length) {
+  const chosen = chosenTeamResult();
+  if (!results.length && !chosen) {
     list.appendChild(el('div', 'empty', 'Box is empty'));
     return;
   }
   document.getElementById('searchMeta').textContent = '';
   if (collapsed) {
-    list.appendChild(el('div', 'hint', '★ Best ' + results[0].score.total.toFixed(1) ));
+    list.appendChild(el('div', 'hint', (results.length ? '★ Best ' + results[0].score.total.toFixed(1) : 'Box is empty') + (chosen ? ' · chosen team ready' : '')));
     return;
   }
+  if (chosen) list.appendChild(renderTeamCard(chosen, -1, true));
   results.forEach((r, i) => list.appendChild(renderTeamCard(r, i)));
 }
 
-function renderTeamCard(r, rank) {
-  const card = el('div', 'team-card' + (rank === 0 ? ' best' : ''));
+function renderTeamCard(r, rank, isChosen) {
+  const card = el('div', 'team-card' + (rank === 0 ? ' best' : '') + (isChosen ? ' chosen' : ''));
   const head = el('div', 'team-head');
-  head.appendChild(el('span', 'team-rank' + (rank === 0 ? '' : ' alt'), rank === 0 ? '★ BEST' : 'ALT ' + (rank + 1)));
+  head.appendChild(el('span', 'team-rank' + (rank === 0 ? '' : ' alt'), isChosen ? 'CHOSEN TEAM' : (rank === 0 ? '★ BEST' : 'ALT ' + (rank + 1))));
   head.appendChild(el('span', 'team-score', 'score ' + r.score.total.toFixed(1)));
+  if (isChosen) {
+    const lv = el('button', 'sec sm', 'Set levels…');
+    lv.title = 'Edit the levels of every member of this team at once';
+    lv.onclick = () => openTeamLevels();
+    head.appendChild(lv);
+    const un = el('button', 'sec sm', 'Unchoose');
+    un.onclick = () => { state.chosenTeam = null; save(); renderTeams(); };
+    head.appendChild(un);
+  } else {
+    const use = el('button', 'sec sm', 'Use this team');
+    use.title = 'Keep this team as the chosen one — then edit all of its levels at once';
+    use.onclick = () => {
+      state.chosenTeam = r.team.map(t => ({ id: t.e.id, form: t.form }));
+      save(); renderTeams();
+    };
+    head.appendChild(use);
+  }
   const w = state.settings.weights;
   const partBars = el('div', 'team-scores');
   const labels = [
@@ -3265,7 +3348,7 @@ function toggleMenu() {
 function closeMenu() { document.getElementById('menuPop').style.display = 'none'; }
 function openSettings() { document.getElementById('settingsOverlay').style.display = 'flex'; closeMenu(); }
 function closeModal() {
-  for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay']) {
+  for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay', 'teamLevelsOverlay']) {
     const elX = document.getElementById(id);
     if (elX) elX.style.display = 'none';
   }
@@ -4103,7 +4186,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v72'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v73'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
