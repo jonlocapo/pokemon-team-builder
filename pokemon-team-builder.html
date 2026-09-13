@@ -653,7 +653,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { evoBoost:1.15, terminal:0.85,
                hardCap:1, maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               alpha:1.1, tail:30, overFine:60, ladderExp:1.5, maxSameType:2, dup2:10, typeDup:[25,45,70,100], weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, tail:30, overFine:60, ladderExp:1.5, weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -683,13 +683,12 @@ function mergeSettings(saved) {
   out.weights = Object.assign({}, def.weights, (saved && saved.weights) || {});
   out.factors = Object.assign({}, def.factors, (saved && saved.factors) || {});
   if (JSON.stringify(out.factors.termDup) === JSON.stringify([12, 22, 34, 48])) out.factors.termDup = [17, 32, 49, 70];
-  if (JSON.stringify(out.factors.typeDup) === JSON.stringify([8, 20, 35, 55])) out.factors.typeDup = [25, 45, 70, 100];
   // numeric/settings hygiene against hand-edited or foreign JSON
   out.levelTarget = numIn(out.levelTarget, 1, 100, def.levelTarget);
   out.levelStep = numIn(out.levelStep, 1, 50, def.levelStep);
   out.teamCollapsed = out.teamCollapsed !== false;
   for (const k of ['cap', 'capStep', 'capLadder', 'capHistory', 'mode']) delete out[k];
-  for (const k of ['atCap', 'freedBase', 'freedDecay']) delete out.factors[k]; // cap-mode leftovers
+  for (const k of ['atCap', 'freedBase', 'freedDecay', 'dup2', 'typeDup', 'maxSameType']) delete out.factors[k]; // removed knobs
   for (const k of Object.keys(def.weights)) out.weights[k] = floatIn(out.weights[k], 0, 400, def.weights[k]);
   for (const k of Object.keys(def.factors)) {
     const dv = def.factors[k];
@@ -1387,6 +1386,14 @@ function evoMethodFactorOf(e, box) {
 //  CORE: team scoring
 // ══════════════════════════════════════════════════════════════════
 // team = [{ e, form }]  — form is the variant chosen for that entry
+// Type-overlap ladder: 2/3/4/5/6 members sharing any one type cost 10/25/45/70/100
+// in typing balance. Counted per type slot, so a shared primary or secondary type is
+// worth exactly the same, and the specific type is irrelevant.
+const TYPE_OVERLAP_PENALTY = [10, 25, 45, 70, 100];
+function typeOverlapPenalty(count) {
+  if (count < 2) return 0;
+  return TYPE_OVERLAP_PENALTY[Math.min(count - 2, TYPE_OVERLAP_PENALTY.length - 1)];
+}
 function scoreTeam(team, profiles) {
   const w = state.settings.weights, f = state.settings.factors;
   const parts = { stats:0, statBalance:0, typing:0, typeBalance:0, offense:0, capEvo:0 };
@@ -1471,15 +1478,9 @@ function scoreTeam(team, profiles) {
   // 4. type balance
   const typeCount = {};
   for (const v of ps) for (const t of v.types) typeCount[t] = (typeCount[t] || 0) + 1;
-  // maxSameType is a soft cap: sharing a type up to that many times is free, then the
-  // typeDup ladder escalates per extra member (e.g. a 3rd fire type when the cap is 2).
-  // 2 members sharing a type: mild -dup2 (a pair is common, worth a nudge);
-  // 3+ members: the typeDup ladder escalates per extra past the cap
-  const maxSame = f.maxSameType != null ? f.maxSameType : 2;
-  for (const c of Object.values(typeCount)) {
-    if (c === 2) parts.typeBalance -= (f.dup2 != null ? f.dup2 : 10);
-    else if (c > maxSame) parts.typeBalance -= f.typeDup[Math.min(c - maxSame - 1, f.typeDup.length - 1)];
-  }
+  // type overlap: fixed ladder, never gated by a setting (2/3/4/5/6 members sharing
+  // any one type cost 10/25/45/70/100). Primary and secondary type slots count alike.
+  for (const c of Object.values(typeCount)) parts.typeBalance -= typeOverlapPenalty(c);
   // shared-weakness stacking: too many members taking 2x+ from the same attacking type —
   // the per-mon compendium nuance above is small by design, this is the real team-composition cost.
   for (let i = 0; i < 18; i++) {
@@ -2049,10 +2050,10 @@ function renderSettings() {
     
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', hardCap:'Hard level cap (0/1)', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    tail:'Max level-fit bonus', overFine:'Over-target fine (at Lv100)', ladderExp:'Ladder exponent (↑ = longer tail)', maxSameType:'Max Pokémon sharing a type (soft cap)', dup2:'2x-type penalty', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    tail:'Max level-fit bonus', overFine:'Over-target fine (at Lv100)', ladderExp:'Ladder exponent (↑ = longer tail)', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], hardCap:[0,1,1], maxAtCap:[0,6,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
-    tail:[0,80,5], overFine:[0,120,5], ladderExp:[0.5,3,0.1], maxSameType:[0,6,1], dup2:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
+    tail:[0,80,5], overFine:[0,120,5], ladderExp:[0.5,3,0.1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, flabels[k]);
@@ -3918,7 +3919,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v62'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v63'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
