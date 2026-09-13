@@ -653,7 +653,7 @@ function DEFAULT_SETTINGS() {
     teamCollapsed: true,
     factors: { evoBoost:1.15, terminal:0.85,
                hardCap:1, maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
-               alpha:1.1, tail:30, overFine:60, ladderExp:1.5, weakStack:12, speciesDup:5, lineDup:4 },
+               alpha:1.1, tail:30, overFine:60, ladderExp:1.5, typeOverlap:10, weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
 // Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
@@ -1386,13 +1386,15 @@ function evoMethodFactorOf(e, box) {
 //  CORE: team scoring
 // ══════════════════════════════════════════════════════════════════
 // team = [{ e, form }]  — form is the variant chosen for that entry
-// Type-overlap ladder: 2/3/4/5/6 members sharing any one type cost 10/25/45/70/100
-// in typing balance. Counted per type slot, so a shared primary or secondary type is
-// worth exactly the same, and the specific type is irrelevant.
-const TYPE_OVERLAP_PENALTY = [10, 25, 45, 70, 100];
-function typeOverlapPenalty(count) {
+// Type-overlap ladder, scaled by the pair penalty (the setting): 2/3/4/5/6 members
+// sharing any one type cost pair × 1 / 2.5 / 4.5 / 7 / 10 in typing balance. Counted
+// per type slot, so a shared primary or secondary type counts alike, and the specific
+// type is irrelevant. E.g. pair 20 -> 20/50/90/140/200.
+const TYPE_OVERLAP_LADDER = [1, 2.5, 4.5, 7, 10];
+function typeOverlapPenalty(count, pair) {
   if (count < 2) return 0;
-  return TYPE_OVERLAP_PENALTY[Math.min(count - 2, TYPE_OVERLAP_PENALTY.length - 1)];
+  const base = pair != null ? pair : 10;
+  return base * TYPE_OVERLAP_LADDER[Math.min(count - 2, TYPE_OVERLAP_LADDER.length - 1)];
 }
 function scoreTeam(team, profiles) {
   const w = state.settings.weights, f = state.settings.factors;
@@ -1478,9 +1480,10 @@ function scoreTeam(team, profiles) {
   // 4. type balance
   const typeCount = {};
   for (const v of ps) for (const t of v.types) typeCount[t] = (typeCount[t] || 0) + 1;
-  // type overlap: fixed ladder, never gated by a setting (2/3/4/5/6 members sharing
-  // any one type cost 10/25/45/70/100). Primary and secondary type slots count alike.
-  for (const c of Object.values(typeCount)) parts.typeBalance -= typeOverlapPenalty(c);
+  // type overlap: the ladder scales with the pair-penalty setting (no soft cap gates
+  // it). Primary and secondary type slots count alike.
+  const overlapPair = f.typeOverlap != null ? f.typeOverlap : 10;
+  for (const c of Object.values(typeCount)) parts.typeBalance -= typeOverlapPenalty(c, overlapPair);
   // shared-weakness stacking: too many members taking 2x+ from the same attacking type —
   // the per-mon compendium nuance above is small by design, this is the real team-composition cost.
   for (let i = 0; i < 18; i++) {
@@ -2050,10 +2053,10 @@ function renderSettings() {
     
     evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', hardCap:'Hard level cap (0/1)', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
-    tail:'Max level-fit bonus', overFine:'Over-target fine (at Lv100)', ladderExp:'Ladder exponent (↑ = longer tail)', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
+    tail:'Max level-fit bonus', overFine:'Over-target fine (at Lv100)', ladderExp:'Ladder exponent (↑ = longer tail)', typeOverlap:'Type-overlap penalty (2 mons)', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
   const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], hardCap:[0,1,1], maxAtCap:[0,6,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
-    tail:[0,80,5], overFine:[0,120,5], ladderExp:[0.5,3,0.1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
+    tail:[0,80,5], overFine:[0,120,5], ladderExp:[0.5,3,0.1], typeOverlap:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
     const labelSpan = el('span', null, flabels[k]);
@@ -3919,7 +3922,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v63'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v64'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
