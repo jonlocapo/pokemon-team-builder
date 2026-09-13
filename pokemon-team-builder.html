@@ -515,6 +515,7 @@ const ABILITY_DEFS = {
   // weather-dependent abilities: neutral on their own, boosted by WEATHER_BONUSES when the box's setter activates the weather
   'sand-rush':{}, 'slush-rush':{}, 'chlorophyll':{}, 'swift-swim':{}, 'sand-force':{}, 'sand-veil':{},
   'snow-cloak':{}, 'ice-body':{}, 'rain-dish':{}, 'hydration':{}, 'solar-power':{}, 'flower-gift':{}, 'leaf-guard':{},
+  'forecast':{}, 'harvest':{}, 'protosynthesis':{}, 'orichalcum-pulse':{setsWeather:'sun'}, // Gen 9 + Forecast/Harvest/Orichalcum from the weather-affected set
   // weather setters: activate the box's weather during build time
   'sand-stream':{setsWeather:'sand'}, 'sand-spit':{setsWeather:'sand'}, 'snow-warning':{setsWeather:'snow'},
   'drought':{setsWeather:'sun'}, 'desolate-land':{setsWeather:'sun'}, 'drizzle':{setsWeather:'rain'}, 'primordial-sea':{setsWeather:'rain'},
@@ -555,14 +556,19 @@ let ACTIVE_WEATHER = null;
 const WEATHER_SETTERS = {
   'sand-stream': 'sand', 'sand-spit': 'sand', 'snow-warning': 'snow',
   'drought': 'sun', 'desolate-land': 'sun', 'drizzle': 'rain', 'primordial-sea': 'rain',
+  'orichalcum-pulse': 'sun',
 };
 const WEATHER_BONUSES = {
-  sand: { 'sand-rush': { spe: 2 }, 'sand-force': { power: 1.2 }, 'sand-veil': { def: 1.3, spd: 1.3 } },
-  snow: { 'slush-rush': { spe: 2 }, 'ice-body': { hp: 1.15 }, 'snow-cloak': { def: 1.3, spd: 1.3 } },
+  sand: { 'sand-rush': { spe: 2 }, 'sand-force': { power: 1.2 }, 'sand-veil': { def: 1.3, spd: 1.3 },
+          'harvest': { utility: 1 } },
+  snow: { 'slush-rush': { spe: 2 }, 'ice-body': { hp: 1.15 }, 'snow-cloak': { def: 1.3, spd: 1.3 },
+          'ice-face': { hp: 1.3 }, 'harvest': { utility: 1 } },
   sun:  { 'chlorophyll': { spe: 2 }, 'solar-power': { spa: 1.5 }, 'flower-gift': { power: 1.25 },
-          'leaf-guard': { hp: 1.05 }, 'dry-skin': { hp: 0.85 } },
+          'leaf-guard': { hp: 1.05 }, 'dry-skin': { hp: 0.85 },
+          'harvest': { utility: 2 },
+          'protosynthesis': { overall: 1.15 }, 'orichalcum-pulse': { atk: 1.3 } },
   rain: { 'swift-swim': { spe: 2 }, 'rain-dish': { hp: 1.15 }, 'hydration': { hp: 1.05 },
-          'dry-skin': { hp: 1.2 } },
+          'dry-skin': { hp: 1.2 }, 'harvest': { utility: 1 } },
 };
 
 function prettyAbility(name){ return ABILITY_LABEL[name.replace(/^H:/,'')] || (name || '').replace(/^H:/,'').split('-').map(w=>w?w[0].toUpperCase()+w.slice(1):w).join(' '); }
@@ -785,7 +791,17 @@ function formsFromArg(entry, form) {
   if (form === BASE_FORM) return null;
   return form ? FORM_BY_ID.get(form) : null;
 }
-function typesOf(entry, form) { const f = formsFromArg(entry, form); return f ? f.types : speciesOf(entry).types; }
+// Forecast (Castform): while its weather is up the model treats it as that one type —
+// Fire in sun, Water in rain, Ice in snow — so its typing, STAB and weaknesses follow.
+// Nothing else: no power or stat bonus.
+const FORECAST_TYPES = { sun: 'fire', rain: 'water', snow: 'ice' };
+function typesOf(entry, form) {
+  const f = formsFromArg(entry, form);
+  const base = f ? f.types : speciesOf(entry).types;
+  const ab = ((entry && entry.ability) || '').replace(/^H:/, '');
+  if (ab === 'forecast' && ACTIVE_WEATHER && FORECAST_TYPES[ACTIVE_WEATHER]) return [FORECAST_TYPES[ACTIVE_WEATHER]];
+  return base;
+}
 function statsOf(entry, form) {
   const f = formsFromArg(entry, form);
   if (f) return f.stats;
@@ -1556,9 +1572,10 @@ function scoreTeam(team, profiles) {
       }
     }
   }
-  // passive utility abilities (pickup) credit the whole team
+  // passive utility abilities (pickup, harvest) credit the whole team — through
+  // abilityDef so weather-conditional utility (harvest in sun) is included
   for (const x of picked) {
-    const ab = ABILITY_DEFS[(x.t.e.ability || '').replace(/^H:/, '')];
+    const ab = abilityDef(x.t.e);
     if (ab && ab.utility) parts.capEvo += ab.utility;
   }
   const total = parts.stats * (w.stats / 100) + parts.statBalance * (w.statBalance / 100)
@@ -2554,6 +2571,7 @@ function entryEditorFields(body, entry, after) {
       if (def.bulk) bits.push('bulk ×' + def.bulk);
       if (def.chart) bits.push('type chart: ' + Object.entries(def.chart).map(([t, m]) => t + ' ×' + m).join(', '));
       if (def.stabOverride) bits.push('STAB → ' + def.stabOverride);
+      if (e.ability.replace(/^H:/, '') === 'forecast') bits.push('in weather: counts as Fire/Water/Ice type');
       if (def.coverage) bits.push('ignores ' + [...new Set(Object.values(def.coverage).flat())].join(', ') + ' immunity');
       if (def.utility) bits.push('team utility +' + def.utility);
       if (def.sideTypes) bits.push('side/type conditional ×' + (def.sideMult || 1.15) + ': ' + Object.entries(def.sideTypes).map(([s, ts]) => s + ':' + ts.join('/')).join(' '));
@@ -3935,7 +3953,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v66'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v67'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
