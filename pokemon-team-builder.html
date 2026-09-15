@@ -2250,6 +2250,21 @@ function searchExactTeams(opts) {
     }
     for (const role of ROLES) { const c = all.find(x => x.v.role === role); if (c) add(c); }
     for (const c of all) if (c.e.pinned) add(c);
+    // The terminal cap means a team can carry at most `maxTerm` fully-evolved bodies; the
+    // rest must be mons that can still evolve. A score-sorted shortlist is usually all
+    // terminal on collected boxes, which used to make the whole B&B return null (no legal
+    // six), so guarantee enough non-terminal candidates are present.
+    if (enforceTermCap) {
+      const need = Math.max(0, targetSize - Math.min(termCap, targetSize)) + 4;
+      const have = [...keep.values()].filter(c => !c.prof.termCountable).length;
+      if (have < need) {
+        const nonTerm = all.filter(c => !c.prof.termCountable).sort((a, b) => b.stat - a.stat);
+        for (const c of nonTerm) {
+          add(c);
+          if ([...keep.values()].filter(x => !x.prof.termCountable).length >= need) break;
+        }
+      }
+    }
   }
   const byEntry = new Map();
   for (const c of keep.values()) { if (!byEntry.has(c.e.id)) byEntry.set(c.e.id, []); byEntry.get(c.e.id).push(c); }
@@ -4438,7 +4453,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v77'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v78'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
