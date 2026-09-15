@@ -2005,6 +2005,22 @@ function searchTeamsHeuristic() {
       cands.push(t);
     }
     if (!cands.length) return null;
+    // fluff: short or terminal-starved pools may not field six on their own, so top the
+    // match up with the best eligible box members it doesn't already contain (a fight is
+    // at most 12 bodies, so the brute force stays cheap either way)
+    if (cands.length < 8) {
+      const have = new Set(cands.map(t => t.e.id));
+      const extra = box.filter(e => {
+        if (have.has(e.id)) return false;
+        const prof = profiles.get(e.id);
+        if (!prof) return false;
+        return !(hardCapOn && typeof e.level === 'number' && e.level > targetLv);
+      }).sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore);
+      for (const e of extra) {
+        if (cands.length >= 8) break;
+        cands.push({ e, form: profiles.get(e.id).bestVariant.form });
+      }
+    }
     const required = cands.filter(t => t.e.pinned).map(t => t.e.id);
     const size = Math.min(6, cands.length);
     let best = null;
@@ -2059,6 +2075,7 @@ function searchTeamsHeuristic() {
       if (sizes.length < 2) sizes.push(6);
       const pools = sizes.map(() => []);
       const stateOf = sizes.map(() => ({ entries: new Set(), idents: new Set(), mega: 0, term: 0, atCap: 0 }));
+      const drafted = new Set();   // pass-global: each mon belongs to exactly ONE pool
       // pinned mons are forced members of every pool (and bypass the level cap)
       for (let i = 0; i < pools.length; i++) {
         const st = stateOf[i];
@@ -2084,7 +2101,7 @@ function searchTeamsHeuristic() {
           if (pools[i].length >= sizes[i]) continue;
           const st = stateOf[i];
           const pick = ordered.find(e => {
-            if (st.entries.has(e.id) || !eligible(e)) return false;
+            if (st.entries.has(e.id) || (!e.pinned && drafted.has(e.id)) || !eligible(e)) return false;
             const prof = profiles.get(e.id), v = prof.bestVariant;
             if (st.idents.has(identKey({ e, form: v.form }))) return false;
             if (v.isMega && st.mega >= 1) return false;
@@ -2095,6 +2112,7 @@ function searchTeamsHeuristic() {
           if (!pick) continue;
           const prof = profiles.get(pick.id), v = prof.bestVariant;
           st.entries.add(pick.id); st.idents.add(identKey({ e: pick, form: v.form }));
+          if (!pick.pinned) drafted.add(pick.id);   // pinned mons are seeded into every pool
           if (v.isMega) st.mega++;
           if (prof.termCountable) st.term++;
           if (typeof pick.level === 'number' && pick.level === targetLv) st.atCap++;
@@ -2154,16 +2172,36 @@ function searchTeamsHeuristic() {
     const drafts = [byScore];
     if (byScore.length >= 20) drafts.push(byScore.slice().sort((a, b) => (a.level == null ? 100 : a.level) - (b.level == null ? 100 : b.level)));
     if (byScore.length >= 60) drafts.push(shuffle(byScore));
-    for (const d of drafts) runTournament(d);
+    let champ = null;
+    for (const d of drafts) { const c = runTournament(d); if (c && (!champ || c.score.total > champ.score.total)) champ = c; }
+    // champion complements: exhaustive single-slot upgrades around the winner. A better
+    // swap promotes to champion, and every variant found is recorded — as the tour goes on
+    // these are the strongest, most switchable alternates of the winning team.
+    for (let round = 0; round < 3 && champ; round++) {
+      const found = bestSwaps(champ.team, profiles);
+      for (const c of found.slice(0, 4)) top.push(c);
+      if (found[0] && found[0].score.total > champ.score.total + 1e-9) { champ = found[0]; continue; }
+      break;
+    }
+    if (champ) top.push(champ);
   }
   for (const cand of top) {
     const t = megaReallocation(cand.team, profiles);
     if (t !== cand.team) { cand.team = t; cand.score = scoreTeam(t, profiles); }
   }
   top.sort((a, b) => b.score.total - a.score.total);
-  // alternatives are picked for DIFFERENCE, not just score: at most 4 shared slots with
-  // (at least 2 different members), relaxed to 5 only if that yields fewer than 3 options
+  // ALT layout: the winning team first; then its one-slot complements (the practical
+  // "run X instead of Y" variants, which the tour kept improving); then genuinely
+  // different compositions (at most 4 shared slots with everything already listed).
   const out = []; const seenTeams = new Set();
+  const push = c => { const k = teamKeyOf(c.team); if (seenTeams.has(k)) return; seenTeams.add(k); out.push(c); };
+  if (top.length) push(top[0]);
+  for (const c of top) {
+    if (out.length >= 4) break;
+    if (!out.length) break;
+    if (sharedSlots(out[0].team, c.team) !== 5) continue;
+    push(c);
+  }
   const addDiverse = maxShared => {
     for (const c of top) {
       if (out.length >= 6) return;
@@ -2175,7 +2213,7 @@ function searchTeamsHeuristic() {
     }
   };
   addDiverse(4);
-  if (out.length < 3) addDiverse(5);
+  if (out.length < 5) addDiverse(5);
   if (out.length < 2) addDiverse(6);           // small pools: any distinct team will do
   if (!out.length) out.push({ team: top[0].team, score: top[0].score });
   // every returned pool must be a FULL team when the box can supply one
@@ -2371,6 +2409,57 @@ function searchExactTeams(opts) {
   return { best, exact: !aborted, nodes, entries: E, cands: all.length };
 }
 function teamKeyOf(team) { return team.map(t => t.e.id + ':' + (t.form || 'base')).sort().join(','); }
+// Best single-slot swap per slot: keep five members, try the best box candidates in the
+// sixth, legality-checked. Used to polish a leading team and to offer its close variants
+// ("run X instead of Y") as alternatives.
+function bestSwaps(team, profiles) {
+  const f = state.settings.factors;
+  const target = state.settings.levelTarget || 25;
+  const maxTerm = f.maxTerminal != null ? f.maxTerminal : 2;
+  const maxCap = f.maxAtCap != null ? f.maxAtCap : 2;
+  const enforceTerm = state.box.some(e => !profiles.get(e.id).termCountable);
+  const legal = t => {
+    if (!t.length || t.length > 6) return false;
+    const ids = new Set(), idents = new Set();
+    let mega = 0, term = 0, atCap = 0;
+    for (const x of t) {
+      if (ids.has(x.e.id)) return false;
+      ids.add(x.e.id);
+      const prof = profiles.get(x.e.id);
+      if (!prof) return false;
+      const k = identKey({ e: x.e, form: x.form });
+      if (idents.has(k)) return false;
+      idents.add(k);
+      if (prof.variantFor(x.form).isMega && ++mega > 1) return false;
+      if (enforceTerm && prof.termCountable && ++term > maxTerm) return false;
+      if (f.hardCap && !x.e.pinned && typeof x.e.level === 'number') {
+        if (x.e.level > target) return false;
+        if (x.e.level === target && ++atCap > maxCap) return false;
+      }
+    }
+    return true;
+  };
+  const found = [];
+  for (let slot = 0; slot < team.length; slot++) {
+    if (team[slot].e.pinned) continue;
+    const rest = team.filter((_, si) => si !== slot);
+    const restIds = new Set(rest.map(t => t.e.id));
+    const cands = state.box.filter(e => !e.excluded && !restIds.has(e.id)).slice()
+      .sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore).slice(0, 30);
+    let bst = null;
+    for (const e of cands) {
+      const v = profiles.get(e.id).bestVariant;
+      const trial = rest.concat([{ e, form: v.form }]);
+      if (trial.length !== 6 || !legal(trial)) continue;
+      const sc = scoreTeam(trial, profiles);
+      if (!bst || sc.total > bst.score.total) bst = { team: trial, score: sc };
+    }
+    if (bst) found.push(bst);
+  }
+  found.sort((a, b) => b.score.total - a.score.total);
+  return found;
+}
+
 // how many slots two teams have in common (same entry + same form)
 function sharedSlots(a, b) {
   const kb = new Set(b.map(t => t.e.id + ':' + (t.form || 'base')));
@@ -2379,25 +2468,27 @@ function sharedSlots(a, b) {
 function searchTeams() {
   // small pools: exact first — provably optimal and usually FASTER than sampling
   const nEnt = state.box.filter(e => !e.excluded).length;
-  const mergeDiverse = (first, alts) => {
-    const out = [first];
-    const add = maxShared => {
-      for (const c of alts) {
-        if (out.length >= 6) return;
-        if (out.some(o => sharedSlots(o.team, c.team) > maxShared)) continue;
-        if (out.some(o => teamKeyOf(o.team) === teamKeyOf(c.team))) continue;
-        out.push(c);
-      }
-    };
-    add(4);                                    // prefer teams differing by 2+ members
-    if (out.length < 3) add(5);
-    if (out.length < 2) add(6);                // small pools: accept any distinct team
+  // Layout of the returned list: the best team (polished with its best single-slot swap),
+  // then those complements (close, switchable variants of the winner), then genuinely
+  // different compositions. Works whichever stage produced the leader.
+  const compose = (lead, others) => {
+    if (!lead) return [];
+    const profiles = computeProfiles();
+    let best = { team: lead.team.map(t => ({ e: t.e, form: t.form })), score: null };
+    best.score = scoreTeam(best.team, profiles);
+    const swaps = bestSwaps(best.team, profiles);
+    if (swaps[0] && swaps[0].score.total > best.score.total + 1e-9) best = swaps[0];
+    const out = [best];
+    const seen = new Set([teamKeyOf(best.team)]);
+    for (const s of swaps) { if (out.length >= 4) break; const k = teamKeyOf(s.team); if (seen.has(k)) continue; seen.add(k); out.push(s); }
+    for (const c of others) { if (out.length >= 6) break; const k = teamKeyOf(c.team); if (seen.has(k)) continue; seen.add(k); out.push(c); }
     return out;
   };
+
   if (nEnt > 6 && nEnt <= 20) {
     const exFirst = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + 1500 });
-    // the optimum plus genuinely different runner-ups, so there are teams to switch to
-    if (exFirst && exFirst.exact) return mergeDiverse(exFirst.best, searchTeamsHeuristic());
+    // the optimum plus its complements and genuinely different runner-ups
+    if (exFirst && exFirst.exact) return compose(exFirst.best, searchTeamsHeuristic());
   }
   const t0 = Date.now();
   const heur = searchTeamsHeuristic();
@@ -2406,9 +2497,9 @@ function searchTeams() {
   // proving/improving with branch & bound (keeps the whole search inside ~2x)
   const ex = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + Math.max(200, heurMs * 2), incumbent: heur.length ? heur[0] : null });
   if (ex && ex.best && (!heur.length || ex.best.score.total > heur[0].score.total + 1e-9)) {
-    return mergeDiverse(ex.best, heur);
+    return compose(ex.best, heur);
   }
-  return heur;
+  return heur.length ? compose(heur[0], heur.slice(1)) : [];
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -4453,7 +4544,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v78'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v79'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
