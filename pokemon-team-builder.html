@@ -316,6 +316,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
         <button onclick="document.getElementById('importFile').click()">Import JSON</button>
         <button onclick="openMassEdit()">Mass edit levels / natures</button>
         <button onclick="newTab()">New tab</button>
+        <button onclick="openAbout();closeMenu()">About / Support</button>
       </div>
     </div>
     <button class="sec" onclick="openSettings()">Settings</button>
@@ -444,6 +445,23 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
       <button class="sec sm" onclick="closeModal()">✕</button>
     </div>
     <div class="modal-body" id="savBody"></div>
+  </div>
+</div>
+
+<div class="overlay" id="aboutOverlay" style="display:none" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">About / Support</div>
+        <div class="modal-sub">A dex-progress + team-building tool for Pokémon SoulGold.</div>
+      </div>
+      <button class="sec sm" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <p>Built by a fellow SoulGold player to track dex progress, plan teams, and check weather/terrain/ability interactions while running the hack. Free to use — no ads, no tracking, no account. Everything you build lives only in your own browser's local storage.</p>
+      <p>If it saved you time, tips are welcome and entirely optional: <a href="PLACEHOLDER_TIP_LINK" target="_blank" rel="noopener">ko-fi.com/PLACEHOLDER</a></p>
+      <p class="hint">Not affiliated with Nintendo, Game Freak, or the SoulGold team. Pokémon names and data are used for reference only.</p>
+    </div>
   </div>
 </div>
 
@@ -1880,7 +1898,7 @@ function searchTeamsHeuristic() {
   const scored = best.map(t => ({ team: t, score: scoreTeam(t, profiles) }));
   scored.sort((a, b) => b.score.total - a.score.total);
   const top = scored.slice(0, 20);
-  for (const cand of top) {
+  const hillClimb = cand => {
     let pass = 0, improved = true;
     while (improved && pass < 4) {
       improved = false; pass++;
@@ -1932,21 +1950,46 @@ function searchTeamsHeuristic() {
         }
       }
     }
+  };
+  for (const cand of top) hillClimb(cand);
+  // perturbed restarts (iterated local search): kick 1-3 members out of an elite team,
+  // refill from the pool and hill-climb again. This is what breaks out of the basin the
+  // weighted samples converged on instead of returning near-copies of the same team.
+  const elite = scored.slice(0, 6);
+  for (let k = 0; k < 16; k++) {
+    const base = elite[Math.floor(Math.random() * elite.length)];
+    const kept = base.team.filter(t => t.e.pinned || Math.random() > 0.4);
+    const entriesIn = new Set(kept.map(t => t.e.id));
+    const team = kept.slice();
+    fillRest(team, entriesIn);
+    if (!team.length) continue;
+    const cand = { team: megaReallocation(team, profiles), score: null };
+    cand.score = scoreTeam(cand.team, profiles);
+    hillClimb(cand);
+    top.push(cand);
   }
   for (const cand of top) {
     const t = megaReallocation(cand.team, profiles);
     if (t !== cand.team) { cand.team = t; cand.score = scoreTeam(t, profiles); }
   }
   top.sort((a, b) => b.score.total - a.score.total);
+  // alternatives are picked for DIFFERENCE, not just score: at most 4 shared slots with
+  // (at least 2 different members), relaxed to 5 only if that yields fewer than 3 options
   const out = []; const seenTeams = new Set();
-  for (const c of top) {
-    const key = c.team.map(t => t.e.id + ':' + (t.form || 'base')).sort().join(',');
-    if (seenTeams.has(key)) continue;
-    seenTeams.add(key);
-    out.push(c);
-    if (out.length >= 5) break;
-  }
-  return out;
+  const addDiverse = maxShared => {
+    for (const c of top) {
+      if (out.length >= 5) return;
+      const key = teamKeyOf(c.team);
+      if (seenTeams.has(key)) continue;
+      if (out.some(o => sharedSlots(o.team, c.team) > maxShared)) continue;
+      seenTeams.add(key);
+      out.push(c);
+    }
+  };
+  addDiverse(4);
+  if (out.length < 3) addDiverse(5);
+  if (out.length < 2) addDiverse(6);           // small pools: any distinct team will do
+  return out.length ? out : [{ team: top[0].team, score: top[0].score }];
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -2118,12 +2161,33 @@ function searchExactTeams(opts) {
   return { best, exact: !aborted, nodes, entries: E, cands: all.length };
 }
 function teamKeyOf(team) { return team.map(t => t.e.id + ':' + (t.form || 'base')).sort().join(','); }
+// how many slots two teams have in common (same entry + same form)
+function sharedSlots(a, b) {
+  const kb = new Set(b.map(t => t.e.id + ':' + (t.form || 'base')));
+  return a.reduce((c, t) => c + (kb.has(t.e.id + ':' + (t.form || 'base')) ? 1 : 0), 0);
+}
 function searchTeams() {
   // small pools: exact first — provably optimal and usually FASTER than sampling
   const nEnt = state.box.filter(e => !e.excluded).length;
+  const mergeDiverse = (first, alts) => {
+    const out = [first];
+    const add = maxShared => {
+      for (const c of alts) {
+        if (out.length >= 5) return;
+        if (out.some(o => sharedSlots(o.team, c.team) > maxShared)) continue;
+        if (out.some(o => teamKeyOf(o.team) === teamKeyOf(c.team))) continue;
+        out.push(c);
+      }
+    };
+    add(4);                                    // prefer teams differing by 2+ members
+    if (out.length < 3) add(5);
+    if (out.length < 2) add(6);                // small pools: accept any distinct team
+    return out;
+  };
   if (nEnt > 6 && nEnt <= 20) {
     const exFirst = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + 1500 });
-    if (exFirst && exFirst.exact) return [exFirst.best];
+    // the optimum plus genuinely different runner-ups, so there are teams to switch to
+    if (exFirst && exFirst.exact) return mergeDiverse(exFirst.best, searchTeamsHeuristic());
   }
   const t0 = Date.now();
   const heur = searchTeamsHeuristic();
@@ -2132,15 +2196,7 @@ function searchTeams() {
   // proving/improving with branch & bound (keeps the whole search inside ~2x)
   const ex = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + Math.max(120, heurMs), incumbent: heur.length ? heur[0] : null });
   if (ex && ex.best && (!heur.length || ex.best.score.total > heur[0].score.total + 1e-9)) {
-    const out = [ex.best];
-    const seen = new Set([teamKeyOf(ex.best.team)]);
-    for (const c of heur) {
-      const k = teamKeyOf(c.team);
-      if (seen.has(k)) continue;
-      seen.add(k); out.push(c);
-      if (out.length >= 5) break;
-    }
-    return out;
+    return mergeDiverse(ex.best, heur);
   }
   return heur;
 }
@@ -3347,8 +3403,9 @@ function toggleMenu() {
 }
 function closeMenu() { document.getElementById('menuPop').style.display = 'none'; }
 function openSettings() { document.getElementById('settingsOverlay').style.display = 'flex'; closeMenu(); }
+function openAbout() { document.getElementById('aboutOverlay').style.display = 'flex'; closeMenu(); }
 function closeModal() {
-  for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay', 'teamLevelsOverlay']) {
+  for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay', 'teamLevelsOverlay', 'aboutOverlay']) {
     const elX = document.getElementById(id);
     if (elX) elX.style.display = 'none';
   }
@@ -4186,7 +4243,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v73'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v74'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
