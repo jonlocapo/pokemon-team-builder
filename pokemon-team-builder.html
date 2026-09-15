@@ -1987,56 +1987,174 @@ function searchTeamsHeuristic() {
       const v = prof.variantFor(t.form);
       if (v.isMega && ++mega > 1) return false;
       if (enforceTermCap && prof.termCountable && ++term > maxTerm) return false;
-      if (hardCapOn && typeof t.e.level === 'number') {
+      if (hardCapOn && !t.e.pinned && typeof t.e.level === 'number') {
         if (t.e.level > targetLv) return false;
         if (t.e.level === targetLv && ++atCap > maxAtCapN) return false;
       }
     }
     return true;
   };
-  const mergeTeams = (winner, loser) => {
-    const team = winner.team.map(t => ({ e: t.e, form: t.form }));
-    const inTeam = new Set(team.map(t => t.e.id));
-    const pool = loser.team.filter(t => !inTeam.has(t.e.id))
-      .sort((x, y) => profiles.get(y.e.id).bestVariant.monScore - profiles.get(x.e.id).bestVariant.monScore);
-    for (const cand of pool) {
-      const cv = profiles.get(cand.e.id).bestVariant;
-      // find the weakest replaceable slot the crossover could displace
-      let worstIdx = -1, worst = Infinity;
-      for (let i = 0; i < team.length; i++) {
-        if (team[i].e.pinned) continue;
-        const v = profiles.get(team[i].e.id).variantFor(team[i].form);
-        if (v.monScore < worst) { worst = v.monScore; worstIdx = i; }
-      }
-      const trial = team.slice();
-      if (team.length < 6 || (worstIdx >= 0 && cv.monScore > worst)) {
-        if (worstIdx >= 0 && cv.monScore > worst) trial[worstIdx] = { e: cand.e, form: cv.form };
-        else trial.push({ e: cand.e, form: cv.form });
-        if (teamValid(trial)) { team.length = 0; for (const t of trial) team.push(t); }
-      }
+  // A match is the union of two pools (never more than 12 bodies), so the best legal
+  // six can simply be brute-forced: enumerate every combination, keep the best scorer.
+  // Pinned members must be in the combination.
+  const matchBest = (A, B) => {
+    const seen = new Set(), cands = [];
+    for (const t of A.team.concat(B.team)) {
+      if (seen.has(t.e.id)) continue;
+      seen.add(t.e.id);
+      cands.push(t);
     }
-    return team;
+    if (!cands.length) return null;
+    const required = cands.filter(t => t.e.pinned).map(t => t.e.id);
+    const size = Math.min(6, cands.length);
+    let best = null;
+    const combo = [];
+    const rec = start => {
+      if (combo.length === size) {
+        if (!required.every(id => combo.some(t => t.e.id === id))) return;
+        if (!teamValid(combo)) return;
+        const team = combo.map(t => ({ e: t.e, form: t.form }));
+        const sc = scoreTeam(team, profiles);
+        if (!best || sc.total > best.score.total) best = { team, score: sc };
+        return;
+      }
+      for (let i = start; i <= cands.length - (size - combo.length); i++) {
+        combo.push(cands[i]);
+        rec(i + 1);
+        combo.pop();
+      }
+    };
+    rec(0);
+    return best;
   };
+  const weakerPool = (A, B, winner) => {
+    const ids = new Set(winner.team.map(t => t.e.id));
+    const ca = A.team.filter(t => ids.has(t.e.id)).length;
+    const cb = B.team.filter(t => ids.has(t.e.id)).length;
+    if (ca !== cb) return ca < cb ? A : B;
+    return A.score.total <= B.score.total ? A : B;
+  };
+  // ── Battle-Factory pools + double elimination ─────────────────────────
+  // Pools are drafted from the box (a few short fives, the rest sixes), pitted in a
+  // double-elimination bracket; every loser drops to the losers bracket where matches
+  // merge via brute force. Each fight is at most 12 bodies, so the best legal six of the
+  // union is simply enumerated. Several drafts (by score, by level spread, shuffled) run
+  // in sequence; every team discovered along the way is recorded with its score and the
+  // tail selection compiles the top of them.
   {
-    let round = top.slice().sort((a, b) => b.score.total - a.score.total).slice(0, 16).map(c => ({ team: c.team, score: c.score }));
-    for (let r = 0; r < 3 && round.length > 1; r++) {
-      const next = [];
-      for (let i = 0; i + 1 < round.length; i += 2) {
-        const A = round[i], B = round[i + 1];
-        const winner = A.score.total >= B.score.total ? A : B;
-        const loser = winner === A ? B : A;
-        const team = mergeTeams(winner, loser);
-        fillRest(team, new Set(team.map(t => t.e.id)));
-        if (!teamValid(team) || !team.length) continue;
-        const cand = { team: megaReallocation(team, profiles), score: null };
-        cand.score = scoreTeam(cand.team, profiles);
-        hillClimb(cand);
-        top.push(cand);
-        next.push(cand, winner);
+    const mkCand = team => { const c = { team: megaReallocation(team, profiles), score: null }; c.score = scoreTeam(c.team, profiles); return c; };
+    const shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+    const eligible = e => {
+      const prof = profiles.get(e.id);
+      if (!prof) return false;
+      if (hardCapOn && typeof e.level === 'number' && e.level > targetLv) return false;
+      return true;
+    };
+    const runTournament = ordered => {
+      const shortN = ordered.length >= 30 ? 3 : ordered.length >= 20 ? 2 : 1;
+      const fullN = Math.max(0, Math.floor((ordered.length - shortN * 5) / 6));
+      const sizes = [];
+      for (let i = 0; i < shortN; i++) sizes.push(5);
+      for (let i = 0; i < fullN; i++) sizes.push(6);
+      if (sizes.length < 2) sizes.push(6);
+      const pools = sizes.map(() => []);
+      const stateOf = sizes.map(() => ({ entries: new Set(), idents: new Set(), mega: 0, term: 0, atCap: 0 }));
+      // pinned mons are forced members of every pool (and bypass the level cap)
+      for (let i = 0; i < pools.length; i++) {
+        const st = stateOf[i];
+        for (const e of box.filter(x => x.pinned)) {
+          const prof = profiles.get(e.id);
+          if (!prof || st.entries.has(e.id)) continue;
+          const v = prof.bestVariant;
+          if (st.idents.has(identKey({ e, form: v.form }))) continue;   // can't co-team
+          if (v.isMega && st.mega >= 1) continue;
+          if (enforceTermCap && prof.termCountable && st.term >= maxTerm) continue;
+          st.entries.add(e.id); st.idents.add(identKey({ e, form: v.form }));
+          if (v.isMega) st.mega++;
+          if (prof.termCountable) st.term++;
+          if (typeof e.level === 'number' && e.level === targetLv) st.atCap++;
+          pools[i].push({ e, form: v.form });
+        }
       }
-      if (round.length % 2) next.push(round[round.length - 1]);
-      round = next.slice(0, 16);
-    }
+      let roundNo = 0;
+      while (roundNo++ < 12) {
+        const order = roundNo % 2 ? sizes.map((_, i) => i) : sizes.map((_, i) => i).reverse();
+        let placed = 0;
+        for (const i of order) {
+          if (pools[i].length >= sizes[i]) continue;
+          const st = stateOf[i];
+          const pick = ordered.find(e => {
+            if (st.entries.has(e.id) || !eligible(e)) return false;
+            const prof = profiles.get(e.id), v = prof.bestVariant;
+            if (st.idents.has(identKey({ e, form: v.form }))) return false;
+            if (v.isMega && st.mega >= 1) return false;
+            if (enforceTermCap && prof.termCountable && st.term >= maxTerm) return false;
+            if (hardCapOn && typeof e.level === 'number' && e.level === targetLv && st.atCap >= maxAtCapN) return false;
+            return true;
+          });
+          if (!pick) continue;
+          const prof = profiles.get(pick.id), v = prof.bestVariant;
+          st.entries.add(pick.id); st.idents.add(identKey({ e: pick, form: v.form }));
+          if (v.isMega) st.mega++;
+          if (prof.termCountable) st.term++;
+          if (typeof pick.level === 'number' && pick.level === targetLv) st.atCap++;
+          pools[i].push({ e: pick, form: v.form });
+          placed++;
+        }
+        if (!placed || pools.every((p, i) => p.length >= sizes[i])) break;
+      }
+      const poolCands = pools.filter(p => p.length).map(mkCand);
+      for (const c of poolCands) top.push(c);
+      // winners bracket: straight knockout, losers drop down; every winner is polished
+      let winners = poolCands.slice();
+      const losers = [];
+      while (winners.length > 1) {
+        const next = [];
+        for (let i = 0; i + 1 < winners.length; i += 2) {
+          const A = winners[i], B = winners[i + 1];
+          const w0 = matchBest(A, B) || (A.score.total >= B.score.total ? A : B);
+          const w = { team: w0.team.map(t => ({ e: t.e, form: t.form })), score: w0.score };
+          hillClimb(w);
+          top.push(w);
+          next.push(w); losers.push(weakerPool(A, B, w));
+        }
+        if (winners.length % 2) next.push(winners[winners.length - 1]);
+        winners = next;
+      }
+      let champ = winners[0] || poolCands[0];
+      // losers bracket: every match merges the pools by brute force; lose twice and out
+      while (losers.length > 1) {
+        const next = [];
+        for (let i = 0; i + 1 < losers.length; i += 2) {
+          const A = losers[i], B = losers[i + 1];
+          const w0 = matchBest(A, B) || (A.score.total >= B.score.total ? A : B);
+          const merged = mkCand(w0.team.map(t => ({ e: t.e, form: t.form })));
+          hillClimb(merged);
+          top.push(merged);
+          next.push(merged.score.total >= w0.score.total ? merged : w0);
+        }
+        if (losers.length % 2) next.push(losers[losers.length - 1]);
+        losers.length = 0;
+        for (const t of next) losers.push(t);
+      }
+      if (losers.length) {
+        // grand final: bracket champions meet, merging
+        const L = losers[0];
+        const w0 = matchBest(champ, L) || (champ.score.total >= L.score.total ? champ : L);
+        const merged = mkCand(w0.team.map(t => ({ e: t.e, form: t.form })));
+        hillClimb(merged);
+        top.push(merged);
+        if (merged.score.total > champ.score.total) champ = merged;
+      }
+      top.push(champ);
+      return champ;
+    };
+    // several drafts: best-first, level-spread (mixes the ladder), and shuffled for luck
+    const byScore = box.filter(e => !e.excluded).slice().sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore);
+    const drafts = [byScore];
+    if (byScore.length >= 20) drafts.push(byScore.slice().sort((a, b) => (a.level == null ? 100 : a.level) - (b.level == null ? 100 : b.level)));
+    if (byScore.length >= 60) drafts.push(shuffle(byScore));
+    for (const d of drafts) runTournament(d);
   }
   for (const cand of top) {
     const t = megaReallocation(cand.team, profiles);
@@ -2048,7 +2166,7 @@ function searchTeamsHeuristic() {
   const out = []; const seenTeams = new Set();
   const addDiverse = maxShared => {
     for (const c of top) {
-      if (out.length >= 5) return;
+      if (out.length >= 6) return;
       const key = teamKeyOf(c.team);
       if (seenTeams.has(key)) continue;
       if (out.some(o => sharedSlots(o.team, c.team) > maxShared)) continue;
@@ -2250,7 +2368,7 @@ function searchTeams() {
     const out = [first];
     const add = maxShared => {
       for (const c of alts) {
-        if (out.length >= 5) return;
+        if (out.length >= 6) return;
         if (out.some(o => sharedSlots(o.team, c.team) > maxShared)) continue;
         if (out.some(o => teamKeyOf(o.team) === teamKeyOf(c.team))) continue;
         out.push(c);
@@ -2271,7 +2389,7 @@ function searchTeams() {
   const heurMs = Date.now() - t0;
   // bigger pools: use the heuristic as the incumbent, then spend up to its own runtime
   // proving/improving with branch & bound (keeps the whole search inside ~2x)
-  const ex = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + Math.max(120, heurMs), incumbent: heur.length ? heur[0] : null });
+  const ex = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + Math.max(200, heurMs * 2), incumbent: heur.length ? heur[0] : null });
   if (ex && ex.best && (!heur.length || ex.best.score.total > heur[0].score.total + 1e-9)) {
     return mergeDiverse(ex.best, heur);
   }
@@ -4320,7 +4438,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v75'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v77'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
