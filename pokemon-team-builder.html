@@ -1968,6 +1968,76 @@ function searchTeamsHeuristic() {
     hillClimb(cand);
     top.push(cand);
   }
+  // ── tournament / "battle factory" merge ───────────────────────────────
+  // Pools are pitted against each other; the losing pool's best-fit members cross over
+  // into the winner, displacing its weakest fits. Merged teams are refilled to six and
+  // hill-climbed. Nothing requires the pools to cover the box (or to be 6v6 originally):
+  // the goal is one full, strong team, not an optimum that uses every candidate.
+  const teamValid = team => {
+    if (team.length > 6) return false;
+    const ids = new Set(), idents = new Set();
+    let mega = 0, term = 0, atCap = 0;
+    for (const t of team) {
+      if (ids.has(t.e.id)) return false;
+      ids.add(t.e.id);
+      const k = identKey({ e: t.e, form: t.form });
+      if (idents.has(k)) return false;
+      idents.add(k);
+      const prof = profiles.get(t.e.id);
+      const v = prof.variantFor(t.form);
+      if (v.isMega && ++mega > 1) return false;
+      if (enforceTermCap && prof.termCountable && ++term > maxTerm) return false;
+      if (hardCapOn && typeof t.e.level === 'number') {
+        if (t.e.level > targetLv) return false;
+        if (t.e.level === targetLv && ++atCap > maxAtCapN) return false;
+      }
+    }
+    return true;
+  };
+  const mergeTeams = (winner, loser) => {
+    const team = winner.team.map(t => ({ e: t.e, form: t.form }));
+    const inTeam = new Set(team.map(t => t.e.id));
+    const pool = loser.team.filter(t => !inTeam.has(t.e.id))
+      .sort((x, y) => profiles.get(y.e.id).bestVariant.monScore - profiles.get(x.e.id).bestVariant.monScore);
+    for (const cand of pool) {
+      const cv = profiles.get(cand.e.id).bestVariant;
+      // find the weakest replaceable slot the crossover could displace
+      let worstIdx = -1, worst = Infinity;
+      for (let i = 0; i < team.length; i++) {
+        if (team[i].e.pinned) continue;
+        const v = profiles.get(team[i].e.id).variantFor(team[i].form);
+        if (v.monScore < worst) { worst = v.monScore; worstIdx = i; }
+      }
+      const trial = team.slice();
+      if (team.length < 6 || (worstIdx >= 0 && cv.monScore > worst)) {
+        if (worstIdx >= 0 && cv.monScore > worst) trial[worstIdx] = { e: cand.e, form: cv.form };
+        else trial.push({ e: cand.e, form: cv.form });
+        if (teamValid(trial)) { team.length = 0; for (const t of trial) team.push(t); }
+      }
+    }
+    return team;
+  };
+  {
+    let round = top.slice().sort((a, b) => b.score.total - a.score.total).slice(0, 16).map(c => ({ team: c.team, score: c.score }));
+    for (let r = 0; r < 3 && round.length > 1; r++) {
+      const next = [];
+      for (let i = 0; i + 1 < round.length; i += 2) {
+        const A = round[i], B = round[i + 1];
+        const winner = A.score.total >= B.score.total ? A : B;
+        const loser = winner === A ? B : A;
+        const team = mergeTeams(winner, loser);
+        fillRest(team, new Set(team.map(t => t.e.id)));
+        if (!teamValid(team) || !team.length) continue;
+        const cand = { team: megaReallocation(team, profiles), score: null };
+        cand.score = scoreTeam(cand.team, profiles);
+        hillClimb(cand);
+        top.push(cand);
+        next.push(cand, winner);
+      }
+      if (round.length % 2) next.push(round[round.length - 1]);
+      round = next.slice(0, 16);
+    }
+  }
   for (const cand of top) {
     const t = megaReallocation(cand.team, profiles);
     if (t !== cand.team) { cand.team = t; cand.score = scoreTeam(t, profiles); }
@@ -1989,7 +2059,14 @@ function searchTeamsHeuristic() {
   addDiverse(4);
   if (out.length < 3) addDiverse(5);
   if (out.length < 2) addDiverse(6);           // small pools: any distinct team will do
-  return out.length ? out : [{ team: top[0].team, score: top[0].score }];
+  if (!out.length) out.push({ team: top[0].team, score: top[0].score });
+  // every returned pool must be a FULL team when the box can supply one
+  for (const c of out) {
+    if (c.team.length >= 6) continue;
+    fillRest(c.team, new Set(c.team.map(t => t.e.id)));
+    c.score = scoreTeam(c.team, profiles);
+  }
+  return out;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -4243,7 +4320,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v74'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v75'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
