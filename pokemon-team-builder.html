@@ -776,7 +776,8 @@ function migrateEntry(e) {
     e.statsOverride = ov.some(v => v == null) ? null : ov;
   } else e.statsOverride = null;
   if (e.form != null) {
-    const f = FORM_BY_ID.get(typeof e.form === 'number' ? e.form : e.form);
+    const fid = typeof e.form === 'number' ? e.form : parseInt(e.form, 10);
+    const f = Number.isFinite(fid) ? FORM_BY_ID.get(fid) : null;
     e.form = f ? f.id : null;
   }
   if (typeof e.species !== 'number') e.species = numIn(e.species, 0, 100000, 0);
@@ -3132,6 +3133,11 @@ function evolveEntry(id) {
     else { e.species = k; e.form = null; }
     const avail = abilitiesOf(e);
     if (e.ability && !avail.includes(e.ability)) e.ability = avail[0] || null;
+    // drop form ticks that belonged to the old species (a Hisuian Sneasel must not
+    // leave a Sneasel-Hisui variant on its Sneasler), keep the ones that still apply
+    e.avail = (Array.isArray(e.avail) ? e.avail : []).filter(fid => { const f = FORM_BY_ID.get(fid); return !!(f && f.baseId === e.species); });
+    if (e.form != null && !FORM_BY_ID.get(e.form)) e.form = null;
+    if (e.form == null && !e.avail.length) e.availBase = true;
     save(); renderAll();
     // evolving from the edit dialog keeps it open, re-rendered on the evolved mon
     const ov = document.getElementById('editOverlay');
@@ -3369,6 +3375,9 @@ function openEdit(id, branches) {
         else { ee.species = b.k; ee.form = null; }
         const avail = abilitiesOf(ee);
         if (ee.ability && !avail.includes(ee.ability)) ee.ability = avail[0] || null;
+        ee.avail = (Array.isArray(ee.avail) ? ee.avail : []).filter(fid => { const f = FORM_BY_ID.get(fid); return !!(f && f.baseId === ee.species); });
+        if (ee.form != null && !FORM_BY_ID.get(ee.form)) ee.form = null;
+        if (ee.form == null && !ee.avail.length) ee.availBase = true;
         save(); renderAll(); openEdit(ee.id);
       };
       f.appendChild(btn);
@@ -4677,7 +4686,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v82'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v83'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
