@@ -705,7 +705,7 @@ function DEFAULT_SETTINGS() {
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:55, capEvo:30 },
     teamCollapsed: true,
     factors: { evoBoost:1.15, terminal:0.85,
-               hardCap:1, maxAtCap:2, maxTerminal:2, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
+               hardCap:1, maxAtCap:2, maxTerminal:2, maxTermAuto:0, autoEvoExp:0.5, termDup:[17,32,49,70], archetype:12, redundancy:18, fit:4, shiny:1.1, lineShiny:1.4, potential:3, methodSpread:1,
                alpha:1.1, tail:30, overFine:60, ladderExp:1.5, typeOverlap:10, weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
@@ -1275,8 +1275,45 @@ function classifyRole(v) {
   return 'Flex';
 }
 
-// per-entry profile (depends on box + cap settings)
+// ── auto max fully-evolved per team ────────────────────────────────
+// cap = floor(6 · (usable fully-evolved / usable box) ^ exp). exp 0.5 (√ ratio) is
+// permissive early and steep at the top — three evolved is easy, four or five hard, six
+// only when the box is essentially all evolved. exp 1 is plain proportional division.
+// "Usable" ignores entries whose evolution is already owned (a Weedle next to a Kakuna is
+// superseded), except shinies, which keep counting until they are fully evolved.
+function autoEvoStats(profiles) {
+  let full = 0, total = 0;
+  for (const e of state.box) {
+    if (e.excluded) continue;
+    const prof = profiles.get(e.id);
+    if (!prof) continue;
+    const canEvolve = evoChildrenOfEntry(e).length > 0;
+    if (canEvolve && prof.evoStatus === 'terminal' && !e.shiny) continue;   // superseded
+    total++;
+    if (!canEvolve) full++;
+  }
+  const exp = state.settings.factors.autoEvoExp != null ? state.settings.factors.autoEvoExp : 0.5;
+  const raw = total ? Math.floor(6 * Math.pow(full / total, exp)) : null;
+  return { full, total, exp, cap: raw == null ? null : Math.min(6, Math.max(full > 0 ? 1 : 0, raw)) };
+}
+function effMaxTerminal(profiles) {
+  const f = state.settings.factors;
+  const profs = profiles || computeProfiles();
+  if (profs && profs.autoTermCap != null) return profs.autoTermCap;
+  if (f.maxTermAuto) { const st = autoEvoStats(profs); if (st.cap != null) return st.cap; }
+  return f.maxTerminal != null ? f.maxTerminal : 2;
+}
+
+// per-entry profile (depends on box + cap settings) — cached because a single search
+// walks it several times per render
+let profCache = { sig: null, profiles: null, weather: null, terrain: null };
 function computeProfiles() {
+  const sig = searchSignature();
+  if (profCache.sig === sig && profCache.profiles) {
+    ACTIVE_WEATHER = profCache.weather;
+    ACTIVE_TERRAIN = profCache.terrain;
+    return profCache.profiles;
+  }
   const box = state.box;
   ACTIVE_WEATHER = null;
   ACTIVE_TERRAIN = null;
@@ -1448,6 +1485,10 @@ function computeProfiles() {
       variantFor: form => { if (form === undefined) return variants[0].form ?? variants[0]; for (const v of variants) if (v.form === form) return v; return variants[0]; },
     });
   }
+  const manCap = state.settings.factors.maxTerminal != null ? state.settings.factors.maxTerminal : 2;
+  const autoStats = state.settings.factors.maxTermAuto ? autoEvoStats(profiles) : null;
+  profiles.autoTermCap = autoStats && autoStats.cap != null ? autoStats.cap : manCap;
+  profCache = { sig, profiles, weather: ACTIVE_WEATHER, terrain: ACTIVE_TERRAIN };
   return profiles;
 }
 
@@ -1695,10 +1736,11 @@ function scoreTeam(team, profiles) {
   const atCap = picked.filter(x => x.prof.atCap).length;
   if (atCap > f.maxAtCap) parts.capEvo -= 25 * (atCap - f.maxAtCap);
   const terminal = picked.filter(x => x.prof.termCountable).length;
-  if (terminal > f.maxTerminal) {
+  const termCapSoft = effMaxTerminal(profiles);
+  if (terminal > termCapSoft) {
     // escalating member penalty: 3rd terminal −17, then −32, −49, −70 per extra
     // (softer than the type-dupe ladder, but high enough to beat BSR gaps)
-    const extras = terminal - f.maxTerminal;
+    const extras = terminal - termCapSoft;
     const ladder = f.termDup || [12, 22, 34, 48];
     for (let i = 0; i < extras; i++) parts.capEvo -= ladder[Math.min(i, ladder.length - 1)];
   }
@@ -1752,7 +1794,8 @@ function scoreTeam(team, profiles) {
 //  Individuals are (entry, form) variants; at most one variant per entry,
 //  and at most one mega per team (hard constraint).
 // ══════════════════════════════════════════════════════════════════
-function searchTeamsHeuristic() {
+function searchTeamsHeuristic(budgetOpts) {
+  const budget = budgetOpts || {};
   const box = state.box.filter(e => !e.excluded), n = box.length;
   if (n === 0) return [];
   const profiles = computeProfiles();
@@ -1778,7 +1821,7 @@ function searchTeamsHeuristic() {
   // hard cap on fully-evolved (terminal) members: maxTerminal is a limit, not a wish.
   // Enforced while the box still has non-terminal choices; an all-terminal box is exempt.
   const f = state.settings.factors;
-  const maxTerm = f.maxTerminal;
+  const maxTerm = effMaxTerminal(profiles);
   const termIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).termCountable ? 1 : 0), 0);
   const enforceTermCap = box.some(e => !profiles.get(e.id).termCountable);
   const termCapOk = (team, termCountable) => !enforceTermCap || !termCountable || termIn(team) < maxTerm;
@@ -1857,7 +1900,9 @@ function searchTeamsHeuristic() {
     fillRest(t, entriesIn);
     return t;
   };
-  const samples = Math.max(2500, Math.min(12000, Math.floor(500000 / n)));
+  const samples = budget.fast
+    ? Math.max(500, Math.min(1200, Math.floor(120000 / n)))
+    : Math.max(2500, Math.min(12000, Math.floor(500000 / n)));
   const best = [];
   for (let i = 0; i < samples; i++) best.push(sampleTeam());
 
@@ -1897,7 +1942,7 @@ function searchTeamsHeuristic() {
 
   const scored = best.map(t => ({ team: t, score: scoreTeam(t, profiles) }));
   scored.sort((a, b) => b.score.total - a.score.total);
-  const top = scored.slice(0, 20);
+  const top = scored.slice(0, budget.fast ? 8 : 20);
   const hillClimb = cand => {
     let pass = 0, improved = true;
     while (improved && pass < 4) {
@@ -1956,7 +2001,7 @@ function searchTeamsHeuristic() {
   // refill from the pool and hill-climb again. This is what breaks out of the basin the
   // weighted samples converged on instead of returning near-copies of the same team.
   const elite = scored.slice(0, 6);
-  for (let k = 0; k < 16; k++) {
+  for (let k = 0; k < (budget.fast ? 4 : 16); k++) {
     const base = elite[Math.floor(Math.random() * elite.length)];
     const kept = base.team.filter(t => t.e.pinned || Math.random() > 0.4);
     const entriesIn = new Set(kept.map(t => t.e.id));
@@ -2066,12 +2111,14 @@ function searchTeamsHeuristic() {
       if (hardCapOn && typeof e.level === 'number' && e.level > targetLv) return false;
       return true;
     };
+    const maxPools = budget.fast ? 8 : 14;
     const runTournament = ordered => {
       const shortN = ordered.length >= 30 ? 3 : ordered.length >= 20 ? 2 : 1;
       const fullN = Math.max(0, Math.floor((ordered.length - shortN * 5) / 6));
       const sizes = [];
       for (let i = 0; i < shortN; i++) sizes.push(5);
       for (let i = 0; i < fullN; i++) sizes.push(6);
+      while (sizes.length > maxPools) sizes.pop();   // a bracket longer than this stops paying
       if (sizes.length < 2) sizes.push(6);
       const pools = sizes.map(() => []);
       const stateOf = sizes.map(() => ({ entries: new Set(), idents: new Set(), mega: 0, term: 0, atCap: 0 }));
@@ -2170,8 +2217,8 @@ function searchTeamsHeuristic() {
     // several drafts: best-first, level-spread (mixes the ladder), and shuffled for luck
     const byScore = box.filter(e => !e.excluded).slice().sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore);
     const drafts = [byScore];
-    if (byScore.length >= 20) drafts.push(byScore.slice().sort((a, b) => (a.level == null ? 100 : a.level) - (b.level == null ? 100 : b.level)));
-    if (byScore.length >= 60) drafts.push(shuffle(byScore));
+    if (!budget.fast && byScore.length >= 20) drafts.push(byScore.slice().sort((a, b) => (a.level == null ? 100 : a.level) - (b.level == null ? 100 : b.level)));
+    if (!budget.fast && byScore.length >= 60) drafts.push(shuffle(byScore));
     let champ = null;
     for (const d of drafts) { const c = runTournament(d); if (c && (!champ || c.score.total > champ.score.total)) champ = c; }
     // champion complements: exhaustive single-slot upgrades around the winner. A better
@@ -2247,7 +2294,7 @@ function searchExactTeams(opts) {
   if (pinned.length > 6) return null;            // heuristic handles that
   const targetSize = Math.min(6, n);
   const enforceTermCap = box.some(e => !profiles.get(e.id).termCountable);
-  const termCap = f.maxTerminal != null ? f.maxTerminal : 2;
+  const termCap = effMaxTerminal(profiles);
   const hardCapOn = !!f.hardCap;
   const targetLvEx = state.settings.levelTarget || 25;
   const maxAtCapEx = f.maxAtCap != null ? f.maxAtCap : 2;
@@ -2415,7 +2462,7 @@ function teamKeyOf(team) { return team.map(t => t.e.id + ':' + (t.form || 'base'
 function bestSwaps(team, profiles) {
   const f = state.settings.factors;
   const target = state.settings.levelTarget || 25;
-  const maxTerm = f.maxTerminal != null ? f.maxTerminal : 2;
+  const maxTerm = effMaxTerminal(profiles);
   const maxCap = f.maxAtCap != null ? f.maxAtCap : 2;
   const enforceTerm = state.box.some(e => !profiles.get(e.id).termCountable);
   const legal = t => {
@@ -2465,7 +2512,34 @@ function sharedSlots(a, b) {
   const kb = new Set(b.map(t => t.e.id + ':' + (t.form || 'base')));
   return a.reduce((c, t) => c + (kb.has(t.e.id + ':' + (t.form || 'base')) ? 1 : 0), 0);
 }
-function searchTeams() {
+// ── interactive search pipeline ────────────────────────────────────
+// Rendering the teams runs on every state change, so a full tournament per keystroke
+// makes big boxes feel broken. The UI path caches the last result by a signature of the
+// box + settings, searches with a small budget when something changed, and quietly
+// upgrades to the full search once the user stops touching things.
+let searchSigCache = null, searchResultsCache = null, searchFullTimer = null;
+function searchSignature() {
+  const f = state.settings.factors;
+  return JSON.stringify([state.box, f, state.settings.levelTarget, state.settings.weights]);
+}
+function searchTeamsForUI() {
+  const sig = searchSignature();
+  if (searchSigCache === sig && searchResultsCache) return searchResultsCache;
+  const fast = searchTeams({ fast: true });
+  searchSigCache = sig; searchResultsCache = fast;
+  if (searchFullTimer) clearTimeout(searchFullTimer);
+  searchFullTimer = setTimeout(() => {
+    searchFullTimer = null;
+    if (searchSignature() !== searchSigCache) return;      // state moved on; skip
+    const full = searchTeams({});
+    searchSigCache = searchSignature(); searchResultsCache = full;
+    renderTeams(true);
+  }, 90);
+  return fast;
+}
+
+function searchTeams(opts) {
+  const fast = !!(opts && opts.fast);
   // small pools: exact first — provably optimal and usually FASTER than sampling
   const nEnt = state.box.filter(e => !e.excluded).length;
   // Layout of the returned list: the best team (polished with its best single-slot swap),
@@ -2491,11 +2565,11 @@ function searchTeams() {
     if (exFirst && exFirst.exact) return compose(exFirst.best, searchTeamsHeuristic());
   }
   const t0 = Date.now();
-  const heur = searchTeamsHeuristic();
+  const heur = searchTeamsHeuristic({ fast });
   const heurMs = Date.now() - t0;
   // bigger pools: use the heuristic as the incumbent, then spend up to its own runtime
-  // proving/improving with branch & bound (keeps the whole search inside ~2x)
-  const ex = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + Math.max(200, heurMs * 2), incumbent: heur.length ? heur[0] : null });
+  // proving/improving with branch & bound (fast tier: only a token probe)
+  const ex = searchExactTeams({ nodeBudget: 400000, deadline: Date.now() + (fast ? 120 : Math.max(200, heurMs * 2)), incumbent: heur.length ? heur[0] : null });
   if (ex && ex.best && (!heur.length || ex.best.score.total > heur[0].score.total + 1e-9)) {
     return compose(ex.best, heur);
   }
@@ -2578,11 +2652,11 @@ function renderSettings() {
   fr2.innerHTML = '';
   const flabels = {
     
-    evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', hardCap:'Hard level cap (0/1)', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (hard cap)',
+    evoBoost:'Evolving boost ×', terminal:'Terminal penalty ×', hardCap:'Hard level cap (0/1)', maxAtCap:'Max at-cap in team', maxTerminal:'Max fully-evolved in team (manual)', maxTermAuto:'Auto max evolved (0/1, box ratio)', autoEvoExp:'Auto-evolved curve (0.5 = √ ratio, 1 = plain)',
     archetype:'BSR axis coverage credit', redundancy:'Same-axis redundancy penalty', fit:'Team-fit credit', shiny:'Shiny bonus ×', alpha:'Alpha bonus ×', potential:'Final-evo potential credit', methodSpread:'Evo-method spread',
     tail:'Max level-fit bonus', overFine:'Over-target fine (at Lv100)', ladderExp:'Ladder exponent (↑ = longer tail)', typeOverlap:'Type-overlap penalty (2 mons)', weakStack:'Shared-weakness stacking penalty', speciesDup:'Duplicate species penalty', lineDup:'Same-evolution-line duplicate penalty',
   };
-  const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], hardCap:[0,1,1], maxAtCap:[0,6,1], maxTerminal:[0,6,1], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
+  const ranges = { evoBoost:[1,1.5,0.05], terminal:[0.6,1,0.05], hardCap:[0,1,1], maxAtCap:[0,6,1], maxTerminal:[0,6,1], maxTermAuto:[0,1,1], autoEvoExp:[0.5,1,0.25], archetype:[0,30,1], redundancy:[0,40,1], fit:[0,12,1], shiny:[1,2,0.05], alpha:[1,2,0.05], potential:[0,10,1], methodSpread:[0,2,0.1],
     tail:[0,80,5], overFine:[0,120,5], ladderExp:[0.5,3,0.1], typeOverlap:[0,30,1], weakStack:[0,30,1], speciesDup:[0,12,1], lineDup:[0,12,1] };
   for (const k of Object.keys(flabels)) {
     const row = el('div', 'w-row');
@@ -2657,6 +2731,11 @@ function renderBox() {
   if (ACTIVE_TERRAIN) {
     summary.appendChild(document.createTextNode(' · '));
     summary.appendChild(mk(1, 'terrain ' + ACTIVE_TERRAIN + ' (setter must be in team)', 'var(--info)'));
+  }
+  if (state.settings.factors.maxTermAuto) {
+    const st = autoEvoStats(computeProfiles());
+    summary.appendChild(document.createTextNode(' · '));
+    summary.appendChild(mk(1, 'evolved cap ' + (st.cap == null ? '—' : st.cap) + ' auto (' + st.full + '/' + st.total + ')', 'var(--info)'));
   }
   const orderSel = document.getElementById('boxOrder');
   const order = orderSel ? orderSel.value : 'dex';
@@ -2829,7 +2908,7 @@ function renderTeams() {
   const head = document.getElementById('teamHead');
   if (head) head.onclick = vertical ? () => { state.settings.teamCollapsed = !state.settings.teamCollapsed; save(); renderTeams(); } : null;
   const t0 = performance.now();
-  const results = searchTeams();
+  const results = searchTeamsForUI();
   const dt = Math.round(performance.now() - t0);
   const list = document.getElementById('teamList');
   list.innerHTML = '';
@@ -2955,7 +3034,7 @@ function renderTeamCard(r, rank, isChosen) {
   const atCapN = r.score.picked.filter(p => p.prof.atCap).length;
   if (atCapN > state.settings.factors.maxAtCap) warns.push(atCapN + ' at cap');
   const termN = r.score.picked.filter(p => p.prof.termCountable).length;
-  if (termN > state.settings.factors.maxTerminal) warns.push(termN + ' fully evolved');
+  if (termN > effMaxTerminal(computeProfiles())) warns.push(termN + ' fully evolved');
   if (warns.length) card.appendChild(el('div', 'warn-line', '⚠ ' + warns.join(' · ')));
   return card;
 }
@@ -4544,7 +4623,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v79'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v80'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
