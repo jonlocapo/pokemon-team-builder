@@ -547,7 +547,7 @@ const ABILITY_DEFS = {
   'grim-neigh':{topStat:{mult:1.3,speMult:1.3}},
   'pickup':{utility:3}, // out-of-battle item farming: a small passive bonus for the whole team
   'defiant':{power:1.05}, 'competitive':{power:1.05},
-  'speed-boost':{spe:2}, // +1 Spe every turn: by the time it matters it's effectively doubled, 'quick-feet':{spe:1.05}, 'gale-wings':{spe:1.2}, // +1 priority flying while full HP: an effective speed leap
+  'speed-boost':{spe:2}, 'unburden':{spe:1.5}, // item consumed: doublings are rare enough to rate at 1.5x // +1 Spe every turn: by the time it matters it's effectively doubled, 'quick-feet':{spe:1.05}, 'gale-wings':{spe:1.2}, // +1 priority flying while full HP: an effective speed leap
   // weather-dependent abilities: neutral on their own, boosted by WEATHER_BONUSES when the box's setter activates the weather
   'sand-rush':{}, 'slush-rush':{}, 'chlorophyll':{}, 'swift-swim':{}, 'sand-force':{}, 'sand-veil':{},
   'snow-cloak':{}, 'ice-body':{}, 'rain-dish':{}, 'hydration':{}, 'solar-power':{}, 'flower-gift':{}, 'leaf-guard':{},
@@ -4677,7 +4677,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v81'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v82'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
