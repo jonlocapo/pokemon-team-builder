@@ -1317,12 +1317,20 @@ function computeProfiles() {
   const box = state.box;
   ACTIVE_WEATHER = null;
   ACTIVE_TERRAIN = null;
+  // every weather/terrain the box can provide, not just the first setter: a team only
+  // gets a field from the setters IT contains, so Drizzle next to a sand stream must
+  // still count as rain for rain teams.
+  const boxWeathers = [], boxTerrains = [];
   for (const e of box) {
     const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')];
-    if (ab && ab.setsWeather && !ACTIVE_WEATHER) ACTIVE_WEATHER = ab.setsWeather;
-    if (ab && ab.setsTerrain && !ACTIVE_TERRAIN) ACTIVE_TERRAIN = ab.setsTerrain;
-    if (ACTIVE_WEATHER && ACTIVE_TERRAIN) break;
+    if (!ab) continue;
+    if (ab.setsWeather && !boxWeathers.includes(ab.setsWeather)) boxWeathers.push(ab.setsWeather);
+    if (ab.setsTerrain && !boxTerrains.includes(ab.setsTerrain)) boxTerrains.push(ab.setsTerrain);
   }
+  ACTIVE_WEATHER = boxWeathers[0] || null;
+  ACTIVE_TERRAIN = boxTerrains[0] || null;
+  const fieldCtxKeys = [];
+  for (const w of [null, ...boxWeathers]) for (const t of [null, ...boxTerrains]) fieldCtxKeys.push((w || '') + '|' + (t || ''));
   // evolution status pre-pass.
   // Goal model: a mon is DESIGNATED when it is a necessary evolver — it can evolve AND at
   // least one descendant species is still missing from the box with no OTHER boxed mon
@@ -1458,13 +1466,13 @@ function computeProfiles() {
     // chosen team, so while a field is live keep a no-field copy of every variant (rock
     // SpD / ice Def rules and ability bonuses alike), carrying the same post-processed
     // fields. The search then pays for the setter's slot instead of getting the field free.
-    if (ACTIVE_WEATHER || ACTIVE_TERRAIN) for (const v of variants) {
+    if (fieldCtxKeys.length > 1) for (const v of variants) {
       const vf = v.form === null ? BASE_FORM : v.form;
-      const alts = [];
-      if (ACTIVE_WEATHER) alts.push(['altNoW', null, ACTIVE_TERRAIN]);
-      if (ACTIVE_TERRAIN) alts.push(['altNoT', ACTIVE_WEATHER, null]);
-      if (ACTIVE_WEATHER && ACTIVE_TERRAIN) alts.push(['altNoWT', null, null]);
-      for (const [key, w, t] of alts) {
+      v.ctx = {};
+      for (const key of fieldCtxKeys) {
+        const sp = key.split('|');
+        const w = sp[0] || null, t = sp[1] || null;
+        if (w === ACTIVE_WEATHER && t === ACTIVE_TERRAIN) { v.ctx[key] = v; continue; }
         const av = buildVariantCtx(e, vf, w, t);
         const w0 = ACTIVE_WEATHER, t0 = ACTIVE_TERRAIN;
         ACTIVE_WEATHER = w; ACTIVE_TERRAIN = t;
@@ -1474,8 +1482,12 @@ function computeProfiles() {
         av.methodCode = mf.code;
         av.monScore = ((av.baseScore + 2.5 * av.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * ov;
         av.role = classifyRole(av);
-        v[key] = av;
+        v.ctx[key] = av;
       }
+      // legacy single-context pointers (tests + any older call sites)
+      v.altNoW = v.ctx['|' + (ACTIVE_TERRAIN || '')] || v.ctx['|'];
+      v.altNoT = v.ctx[(ACTIVE_WEATHER || '') + '|'];
+      v.altNoWT = v.ctx['|'];
     }
     const best = variants.reduce((a, v) => v.monScore > a.monScore ? v : a, variants[0]);
     profiles.set(e.id, {
@@ -1488,6 +1500,8 @@ function computeProfiles() {
   const manCap = state.settings.factors.maxTerminal != null ? state.settings.factors.maxTerminal : 2;
   const autoStats = state.settings.factors.maxTermAuto ? autoEvoStats(profiles) : null;
   profiles.autoTermCap = autoStats && autoStats.cap != null ? autoStats.cap : manCap;
+  profiles.fieldWeathers = boxWeathers;
+  profiles.fieldTerrains = boxTerrains;
   profCache = { sig, profiles, weather: ACTIVE_WEATHER, terrain: ACTIVE_TERRAIN };
   return profiles;
 }
@@ -1611,15 +1625,25 @@ function scoreTeam(team, profiles) {
   // so a team without one falls back to each member's no-field variant. This is what
   // makes the optimizer trade a slot for the setter instead of getting it for free.
   const abOf = t => ABILITY_DEFS[(t.e.ability || '').replace(/^H:/, '')];
-  const hasW = team.some(t => { const ab = abOf(t); return ab && ab.setsWeather; });
-  const hasT = team.some(t => { const ab = abOf(t); return ab && ab.setsTerrain; });
-  const fieldVariant = v => {
-    if (hasW && hasT) return v;
-    if (!hasW && !hasT) return v.altNoWT || v.altNoW || v.altNoT || v;
-    if (!hasW) return v.altNoW || v;
-    return v.altNoT || v;
-  };
-  const picked = team.map(t => { const prof = profiles.get(t.e.id); return { t, prof, v: fieldVariant(prof.variantFor(t.form)) }; });
+  const setterW = [], setterT = [];
+  for (const t of team) {
+    const ab = abOf(t);
+    if (ab && ab.setsWeather && !setterW.includes(ab.setsWeather)) setterW.push(ab.setsWeather);
+    if (ab && ab.setsTerrain && !setterT.includes(ab.setsTerrain)) setterT.push(ab.setsTerrain);
+  }
+  const ctxOf = (v, w, t) => (v.ctx && v.ctx[(w || '') + '|' + (t || '')]) || v;
+  const wCands = setterW.length ? setterW : [null];
+  const tCands = setterT.length ? setterT : [null];
+  let bestW = null, bestT = null;
+  if (wCands.length * tCands.length > 1) {
+    let bestSum = -Infinity;
+    for (const w of wCands) for (const t of tCands) {
+      let sum = 0;
+      for (const t2 of team) sum += ctxOf(profiles.get(t2.e.id).variantFor(t2.form), w, t).monScore || 0;
+      if (sum > bestSum) { bestSum = sum; bestW = w; bestT = t; }
+    }
+  } else { bestW = wCands[0]; bestT = tCands[0]; }
+  const picked = team.map(t => { const prof = profiles.get(t.e.id); return { t, prof, v: ctxOf(prof.variantFor(t.form), bestW, bestT) }; });
   const ps = picked.map(x => x.v);
   // 1. base stats — the shiny line priority is TEAM context only: a shiny gets its
   // ×1.4 when a non-shiny same-species/evolution-line TEAMMATE is present, so it can
@@ -1835,6 +1859,7 @@ function searchTeamsHeuristic(budgetOpts) {
   const hardCapOn = hardCapWanted && box.some(e => typeof e.level !== 'number' || e.level < targetLv || (e.level === targetLv && maxAtCapN > 0));
   const atCapIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).atCap ? 1 : 0), 0);
   const capOk = (team, e) => {
+    if (!setterCapOk(team, e)) return false;   // one weather + one terrain setter max
     if (!hardCapOn) return true;
     const lvl = e.level;
     if (typeof lvl !== 'number') return true;
@@ -1963,6 +1988,7 @@ function searchTeamsHeuristic(budgetOpts) {
             // only OTHER slots constrain the candidate's configuration
             const others = cand.team.filter((_, si) => si !== slot);
             if (identsIn(others).has(identKey({ e: x.e, form: x.v.form }))) continue;
+            if (!setterCapOk(others, x.e)) continue;
           } else {
             // same entry: the new variant must not collide with another slot's configuration
             const others = cand.team.filter((_, si) => si !== slot);
@@ -2021,8 +2047,10 @@ function searchTeamsHeuristic(budgetOpts) {
   const teamValid = team => {
     if (team.length > 6) return false;
     const ids = new Set(), idents = new Set();
-    let mega = 0, term = 0, atCap = 0;
+    let mega = 0, term = 0, atCap = 0, wSet = 0, tSet = 0;
     for (const t of team) {
+      if (setsWeatherAbility(t.e) && ++wSet > 1) return false;
+      if (setsTerrainAbility(t.e) && ++tSet > 1) return false;
       if (ids.has(t.e.id)) return false;
       ids.add(t.e.id);
       const k = identKey({ e: t.e, form: t.form });
@@ -2308,7 +2336,7 @@ function searchExactTeams(opts) {
     for (const v of prof.variants) {
       // bound inputs take the best field context per candidate so pruning stays
       // admissible even though a team is scored under its own setters' field
-      const ctxs = [v, v.altNoW, v.altNoT, v.altNoWT].filter(Boolean);
+      const ctxs = v.ctx ? Object.values(v.ctx) : [v];
       const maxNum = get => Math.max(...ctxs.map(get));
       const maxArr = get => { const a = get(ctxs[0]).slice(); for (const c of ctxs.slice(1)) { const b = get(c); for (let i = 0; i < a.length; i++) if (b[i] > a[i]) a[i] = b[i]; } return a; };
       all.push({
@@ -2381,6 +2409,7 @@ function searchExactTeams(opts) {
 
   // incremental state (keeps the per-node bound to simple maxima/prefix reads)
   let statsSum = 0, typeSum = 0, utilSum = 0, roleMask = 0, megaUsed = false, termUsed = 0, atCapUsed = 0, nodes = 0, aborted = false;
+  let wSetUsed = 0, tSetUsed = 0;
   const chosenOff = new Array(18).fill(0);
   const chosenAx = [0, 0, 0, 0];
   const chosen = [];
@@ -2424,6 +2453,8 @@ function searchExactTeams(opts) {
     for (const c of ent.vars) {                     // take first: greedy order seeds a strong incumbent
       if (identSet.has(c.key)) continue;
       if (c.v.isMega && megaUsed) continue;
+      if (setsWeatherAbility(c.e) && wSetUsed >= 1) continue;
+      if (setsTerrainAbility(c.e) && tSetUsed >= 1) continue;
       if (enforceTermCap && c.prof.termCountable && termUsed >= termCap) continue;
       if (hardCapOn && !c.e.pinned && typeof c.e.level === 'number') {
         // pins are forced members: the hard cap doesn't evict them (heuristic does the same)
@@ -2432,12 +2463,15 @@ function searchExactTeams(opts) {
       }
       const pOff = chosenOff.slice(), pAx = chosenAx.slice(), pRole = roleMask;
       const pStats = statsSum, pTs = typeSum, pUtil = utilSum, pMega = megaUsed, pTerm = termUsed, pAtCap = atCapUsed;
+      const pWSet = wSetUsed, pTSet = tSetUsed;
       chosen.push(c); identSet.add(c.key);
       statsSum += c.stat; typeSum += c.ts; utilSum += c.util;
       for (let t = 0; t < 18; t++) if (c.off[t] > chosenOff[t]) chosenOff[t] = c.off[t];
       for (let a = 0; a < 4; a++) if (c.ax[a] > chosenAx[a]) chosenAx[a] = c.ax[a];
       if (c.roleIdx >= 0) roleMask |= (1 << c.roleIdx);
       if (c.v.isMega) megaUsed = true;
+      if (setsWeatherAbility(c.e)) wSetUsed++;
+      if (setsTerrainAbility(c.e)) tSetUsed++;
       const wasTerm = c.prof.termCountable;
       if (wasTerm) termUsed++;
       const wasAtCap = c.prof.atCap;
@@ -2447,6 +2481,7 @@ function searchExactTeams(opts) {
       for (let t = 0; t < 18; t++) chosenOff[t] = pOff[t];
       for (let a = 0; a < 4; a++) chosenAx[a] = pAx[a];
       roleMask = pRole; statsSum = pStats; typeSum = pTs; utilSum = pUtil; megaUsed = pMega; termUsed = pTerm; atCapUsed = pAtCap;
+      wSetUsed = pWSet; tSetUsed = pTSet;
       if (aborted) return;
     }
     if (!ent.forced) dfs(idx + 1, free);            // then try skipping it
@@ -2468,8 +2503,10 @@ function bestSwaps(team, profiles) {
   const legal = t => {
     if (!t.length || t.length > 6) return false;
     const ids = new Set(), idents = new Set();
-    let mega = 0, term = 0, atCap = 0;
+    let mega = 0, term = 0, atCap = 0, wSet = 0, tSet = 0;
     for (const x of t) {
+      if (setsWeatherAbility(x.e) && ++wSet > 1) return false;
+      if (setsTerrainAbility(x.e) && ++tSet > 1) return false;
       if (ids.has(x.e.id)) return false;
       ids.add(x.e.id);
       const prof = profiles.get(x.e.id);
@@ -2505,6 +2542,20 @@ function bestSwaps(team, profiles) {
   }
   found.sort((a, b) => b.score.total - a.score.total);
   return found;
+}
+
+// A team carries at most one weather setter and one terrain setter: stacking them wastes
+// slots — once a setter is in, the whole team benefits from the field it brings.
+function setsWeatherAbility(e) { const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')]; return !!(ab && ab.setsWeather); }
+function setsTerrainAbility(e) { const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')]; return !!(ab && ab.setsTerrain); }
+function setterCapOk(team, e) {
+  let w = 0, t = 0;
+  for (const x of team) {
+    const en = x.e || x;
+    if (setsWeatherAbility(en)) w++;
+    if (setsTerrainAbility(en)) t++;
+  }
+  return !(setsWeatherAbility(e) && w >= 1) && !(setsTerrainAbility(e) && t >= 1);
 }
 
 // how many slots two teams have in common (same entry + same form)
@@ -2724,13 +2775,16 @@ function renderBox() {
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'designated').length, 'evolving', 'var(--info)'));
   summary.appendChild(document.createTextNode(' · '));
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'terminal').length, 'done evolving', 'var(--muted)'));
-  if (ACTIVE_WEATHER) {
-    summary.appendChild(document.createTextNode(' · '));
-    summary.appendChild(mk(1, 'weather ' + ACTIVE_WEATHER + ' (setter must be in team)', 'var(--info)'));
-  }
-  if (ACTIVE_TERRAIN) {
-    summary.appendChild(document.createTextNode(' · '));
-    summary.appendChild(mk(1, 'terrain ' + ACTIVE_TERRAIN + ' (setter must be in team)', 'var(--info)'));
+  {
+    const p0 = computeProfiles();
+    const wl = p0.fieldWeathers || [], tl = p0.fieldTerrains || [];
+    if (wl.length || tl.length) {
+      summary.appendChild(document.createTextNode(' · '));
+      const bits = [];
+      if (wl.length) bits.push('weather ' + wl.join('/'));
+      if (tl.length) bits.push('terrain ' + tl.join('/'));
+      summary.appendChild(mk(1, bits.join(' · ') + ' via setters (must be in team)', 'var(--info)'));
+    }
   }
   if (state.settings.factors.maxTermAuto) {
     const st = autoEvoStats(computeProfiles());
@@ -4623,7 +4677,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v80'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v81'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
