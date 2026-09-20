@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -168,6 +168,22 @@ console.log('--- evolution suggestions spread across copies ---');
   const p3 = api.evoSuggestionPlan();
   ok('two Eevees get different finals', p3.get(1) !== p3.get(2), [p3.get(1), p3.get(2)]);
   api.state.box = [];
+}
+
+console.log('--- gender forms (Basculegion-F / Meowstic-F / Indeedee-F / Oinkologne-F) ---');
+{
+  const forms = id => (api.FORMS_BY_BASE.get(id) || []);
+  const female = id => forms(id).find(f => f.variant === 'female');
+  const bf = female(902);
+  ok('Basculegion has a female form with its own stats', !!bf && bf.stats[1] === 92 && bf.stats[3] === 100, bf && bf.stats);
+  ok('Meowstic female has its own hidden ability', !!female(678) && female(678).abilities.includes('H:competitive'), female(678) && female(678).abilities);
+  ok('Indeedee + Oinkologne females present', !!female(876) && !!female(916), [!!female(876), !!female(916)]);
+  ok('gender forms are same-individual (tickable)', [678, 876, 902, 916].every(id => { const f = female(id); return !!f && !api.isSeparateForm(f); }));
+  ok('they show up as tickable form chips', api.tickableFormsOf(902).some(f => f.variant === 'female') && api.tickableFormsOf(678).some(f => f.variant === 'female'));
+  const res = api.speciesResolver('expansion');
+  ok('resolver maps Basculegion-F', res.resolve(1234) === 902 && res.formOf(1234) === 10248, [res.resolve(1234), res.formOf(1234)]);
+  ok('resolver maps Meowstic-F / Indeedee-F / Oinkologne-F', res.formOf(1155) === 10025 && res.formOf(1225) === 10186 && res.formOf(1300) === 10254, [res.formOf(1155), res.formOf(1225), res.formOf(1300)]);
+  ok('Meowstic megas are labelled by gender', forms(678).some(f => f.label === 'Meowstic (Mega M)') && forms(678).some(f => f.label === 'Meowstic (Mega F)'), forms(678).map(f => f.label));
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
 process.exit(fail ? 1 : 0);

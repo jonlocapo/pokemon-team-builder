@@ -123,6 +123,7 @@ const CURATED_FORM_NAMES = new Set([
 ]);
 
 function formKindOf(name) {
+  if (/-female$/.test(name)) return 'gender';   // the base species entry is the male
   if (name.endsWith('-mega') || /-mega-[xy]$/.test(name)) return 'mega';
   if (name.endsWith('-alola')) return 'alola';
   if (name.endsWith('-galar')) return 'galar';
@@ -158,6 +159,7 @@ const FORM_LABEL = {
 };
 
 function formVariant(name) {
+  if (/-female$/.test(name)) return 'female';
   if (name.endsWith('-alola')) return 'alola';
   if (name.endsWith('-galar')) return 'galar';
   if (name.endsWith('-hisui')) return 'hisui';
@@ -175,6 +177,7 @@ function formLabel(name, baseName) {
   }
   if (name.endsWith('-mega')) return baseName + ' (Mega)';
   const k = formKindOf(name);
+  if (k === 'gender') return baseName + ' (Female)';
   if (k === 'alola') return baseName + ' (Alolan)';
   if (k === 'galar') return baseName + ' (Galarian)';
   if (k === 'hisui') return baseName + ' (Hisuian)';
@@ -216,7 +219,7 @@ async function main() {
     if (name.includes('-totem')) continue; // totem variants: skip
     const kind = formKindOf(name);
     if (kind === 'mega' || kind === 'alola' || kind === 'galar' || kind === 'hisui' || kind === 'paldea' ||
-        CURATED_FORM_NAMES.has(name)) {
+        kind === 'gender' || CURATED_FORM_NAMES.has(name)) {
       includedFormPoke.set(pokeId, name);
     }
   }
@@ -343,7 +346,7 @@ async function main() {
     const p = pokeById.get(id);
     const name = p.name;
     // display name: prefer existing project names for 1-802
-    const disp = EX_NAME.get(id) || prettyBase(name);
+    const disp = (EX_NAME.get(id) || prettyBase(name)).replace(/ Male$/, '');   // e.g. Basculegion Male -> Basculegion
     const types = EX_TYPES.get(id) || p.types;
     const evoChildren = childrenMap.get(id) || [];
     species.push({ id, name, disp, types, stats: p.stats, abilities: p.abilities, evo: evoChildren });
