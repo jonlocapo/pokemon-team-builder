@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -146,6 +146,27 @@ console.log('--- level hygiene ---');
   const e5 = {}; api.setLevel(e5, 150);
   ok('setLevel clamps out-of-range', e5.level === null, e5.level);
   api.state.settings.factors.maxAtCap = 2;
+  api.state.box = [];
+}
+
+console.log('--- evolution suggestions spread across copies ---');
+{
+  const mkE = (id, sp, nature) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 20, nature: nature || null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  api.state.box = [mkE(1, 935, 'adamant'), mkE(2, 935, 'adamant')];
+  const plan = api.evoSuggestionPlan();
+  ok('two Charcadets get different suggestions', plan.get(1) !== plan.get(2), [plan.get(1), plan.get(2)]);
+  ok('the first keeps its nature-best (Ceruledge 937)', plan.get(1) === 937, plan.get(1));
+  // an explicit pick claims it, so the other avoids it
+  api.state.box[0].evoOverride = [936];
+  const plan2 = api.evoSuggestionPlan();
+  ok('explicit picks are respected and avoided', plan2.get(1) === 936 && plan2.get(2) === 937, [plan2.get(1), plan2.get(2)]);
+  // a single existing copy -> a new one is pointed at the other evolution
+  api.state.box = [mkE(1, 935, 'adamant')];
+  ok('a new copy is pointed at the free evolution (Armarouge 936)', api.suggestionForNewCopy(935, '', 'adamant') === 936, api.suggestionForNewCopy(935, '', 'adamant'));
+  // two Eevees, same nature -> different finals
+  api.state.box = [mkE(1, 133, 'modest'), mkE(2, 133, 'modest')];
+  const p3 = api.evoSuggestionPlan();
+  ok('two Eevees get different finals', p3.get(1) !== p3.get(2), [p3.get(1), p3.get(2)]);
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');

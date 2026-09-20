@@ -994,10 +994,53 @@ function suggestEvoTargets(speciesId, variant, nature, excludeId) {
     return { id, score };
   }).sort((a, b) => b.score - a.score);
 }
+// Two Eevees (or Charcadets, Ralts, …) must not both be pointed at the same evolution.
+// Explicit picks claim theirs first; then every unassigned copy takes the best
+// still-free target in box order, so a second copy naturally gets a different one.
+function evoSuggestionPlan() {
+  const plan = new Map();
+  const taken = new Set();
+  for (const b of state.box) {
+    if (b.excluded) continue;
+    if (Array.isArray(b.evoOverride) && b.evoOverride.length) for (const t of b.evoOverride) taken.add(t);
+  }
+  for (const b of state.box) {
+    if (b.excluded) continue;
+    const variant = variantOf(b);
+    const targets = finalEvoTargets(b.species, variant);
+    if (targets.length < 2) continue;
+    const explicit = Array.isArray(b.evoOverride) && b.evoOverride.length === 1 ? b.evoOverride[0] : null;
+    let pick = explicit;
+    if (pick == null) {
+      const ranked = suggestEvoTargets(b.species, variant, b.nature, b.id);
+      const free = ranked.find(r => !taken.has(r.id));
+      pick = free ? free.id : (ranked[0] ? ranked[0].id : null);
+    }
+    if (pick != null) { plan.set(b.id, pick); taken.add(pick); }
+  }
+  return plan;
+}
+// What a brand-new copy (not in the box yet, e.g. the add pane) should become.
+function suggestionForNewCopy(speciesId, variant, nature) {
+  const targets = finalEvoTargets(speciesId, variant);
+  if (targets.length < 2) return null;
+  const taken = new Set(evoSuggestionPlan().values());
+  const ranked = suggestEvoTargets(speciesId, variant, nature, null);
+  const free = ranked.find(r => !taken.has(r.id));
+  return free ? free.id : (ranked[0] ? ranked[0].id : null);
+}
+
 function renderEvoPicker(container, opts) {
   const targets = finalEvoTargets(opts.species, opts.variant);
   if (targets.length < 2) return false;
   const ranked = suggestEvoTargets(opts.species, opts.variant, opts.nature, opts.excludeId);
+  let suggestedId = null;
+  if (opts.selfId != null) {
+    const plan = evoSuggestionPlan();
+    suggestedId = plan.get(opts.selfId) != null ? plan.get(opts.selfId) : (ranked[0] && ranked[0].id);
+  } else {
+    suggestedId = suggestionForNewCopy(opts.species, opts.variant, opts.nature);
+  }
   const cur = Array.isArray(opts.evoOverride) && opts.evoOverride.length === 1 ? opts.evoOverride[0] : null;
   const row = el('div', 'chip-row');
   const mk = (label, on, handler, title) => {
@@ -1007,8 +1050,8 @@ function renderEvoPicker(container, opts) {
     row.appendChild(c);
   };
   mk('Auto', !cur, () => opts.onChange(null), 'Follow the natural evolution chain');
-  ranked.forEach((r, i) => {
-    const suggested = i === 0;
+  ranked.forEach(r => {
+    const suggested = r.id === suggestedId;
     mk((suggested ? '\u2726 ' : '') + evoTargetName(r.id), cur === r.id, () => opts.onChange(r.id),
       (suggested ? 'Suggested' + (opts.nature ? ' for ' + opts.nature : '') : evoTargetName(r.id)));
   });
@@ -3613,7 +3656,7 @@ function openEdit(id, branches) {
     ef.appendChild(evoLbl);
     renderEvoPicker(ef, {
       species: e.species, variant: variantOf(e), nature: e.nature,
-      evoOverride: e.evoOverride, excludeId: e.id,
+      evoOverride: e.evoOverride, excludeId: e.id, selfId: e.id,
       onChange: id => { e.evoOverride = id ? [id] : null; save(); renderAll(); openEdit(e.id); },
     });
     const evoInp = document.createElement('input');
@@ -4892,7 +4935,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v88'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v89'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
