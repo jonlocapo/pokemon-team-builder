@@ -209,6 +209,11 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .team-card { border: 2px solid var(--ink2); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; background: var(--paper2); box-shadow: 2px 2px 0 rgba(51,48,42,.12); }
 .team-card.best { border-color: var(--warn); box-shadow: 3px 3px 0 rgba(176,136,42,.22); }
 .team-card.chosen { border-color: var(--info); box-shadow: 3px 3px 0 rgba(58,110,150,.22); }
+.team-card.strongest { border-style: dashed; border-color: var(--bad); box-shadow: 3px 3px 0 rgba(150,58,58,.18); }
+.team-card.strongest .team-rank { color: var(--bad); }
+.secret-wrap { display: flex; justify-content: center; margin: 4px 0 2px; }
+.secret-switch { opacity: .45; font-size: 11px; }
+.secret-switch:hover { opacity: 1; }
 .team-card.chosen .team-rank { color: var(--info); }
 .team-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .team-rank { font-weight: 800; font-size: 14px; color: var(--warn); font-family: var(--hand); }
@@ -2659,6 +2664,39 @@ function sharedSlots(a, b) {
 // box + settings, searches with a small budget when something changed, and quietly
 // upgrades to the full search once the user stops touching things.
 let searchSigCache = null, searchResultsCache = null, searchFullTimer = null;
+
+// ── one-shot "strongest" pick ──────────────────────────────────────────────
+// A secret switch at the bottom of the team list: one run with the team rules
+// switched off — no level fit, no typing balance/quality, no caps, no pins. Raw power
+// and damage output only, for when you just need to beat a gym leader.
+let strongest = null;   // { sig, teams }
+const STRONGEST_PROFILE = {
+  weights: { stats: 100, statBalance: 0, typing: 0, typeBalance: 0, offense: 55, capEvo: 0 },
+  factors: {
+    hardCap: 0, maxAtCap: 6, maxTerminal: 6, tail: 0, overFine: 0,
+    typeOverlap: 0, weakStack: 0, speciesDup: 0, lineDup: 0,
+    archetype: 0, redundancy: 0, fit: 0, terminal: 1, evoBoost: 1,
+  },
+};
+function buildStrongest() {
+  const sig = searchSignature();
+  const w0 = state.settings.weights, f0 = state.settings.factors;
+  const pinned = state.box.filter(e => e.pinned);
+  state.settings.weights = Object.assign({}, w0, STRONGEST_PROFILE.weights);
+  state.settings.factors = Object.assign({}, f0, STRONGEST_PROFILE.factors);
+  for (const e of pinned) e.pinned = false;
+  let teams = [];
+  try {
+    teams = searchTeams({ deadlineMs: 700 });
+    if (!teams.length) teams = searchTeamsHeuristic({ fast: false });
+  } finally {
+    for (const e of pinned) e.pinned = true;
+    state.settings.weights = w0;
+    state.settings.factors = f0;
+  }
+  strongest = teams.length ? { sig, teams } : null;
+  renderTeams();
+}
 let searchToken = 0, searchRunningSig = null, searchRunning = false;
 
 // ── worker pool ────────────────────────────────────────────────────────────
@@ -3225,15 +3263,39 @@ function renderTeams() {
     list.appendChild(el('div', 'hint', (results.length ? '★ Best ' + results[0].score.total.toFixed(1) : 'Box is empty') + (chosen ? ' · chosen team ready' : '')));
     return;
   }
+  if (strongest && strongest.sig === searchSignature() && strongest.teams.length) {
+    list.appendChild(renderTeamCard(strongest.teams[0], -2, false, true));
+  }
   if (chosen) list.appendChild(renderTeamCard(chosen, -1, true));
   results.forEach((r, i) => list.appendChild(renderTeamCard(r, i)));
+  // secret one-shot switch, kept quiet at the very bottom of the choices
+  {
+    const wrap = el('div', 'secret-wrap');
+    const secret = el('button', 'sec sm secret-switch', '\u2726 strongest (ignore the rules)');
+    secret.title = 'One-shot: raw power only — ignores level fit, typing, caps and pins. Built for gym fights.';
+    secret.onclick = () => {
+      secret.textContent = 'computing\u2026';
+      secret.disabled = true;
+      setTimeout(buildStrongest, 30);
+    };
+    wrap.appendChild(secret);
+    list.appendChild(wrap);
+  }
 }
 
-function renderTeamCard(r, rank, isChosen) {
-  const card = el('div', 'team-card' + (rank === 0 ? ' best' : '') + (isChosen ? ' chosen' : ''));
+function renderTeamCard(r, rank, isChosen, isStrongest) {
+  const card = el('div', 'team-card' + (rank === 0 ? ' best' : '') + (isChosen ? ' chosen' : '') + (isStrongest ? ' strongest' : ''));
   const head = el('div', 'team-head');
-  head.appendChild(el('span', 'team-rank' + (rank === 0 ? '' : ' alt'), isChosen ? 'CHOSEN TEAM' : (rank === 0 ? '★ BEST' : 'ALT ' + (rank + 1))));
+  head.appendChild(el('span', 'team-rank' + (rank === 0 ? '' : ' alt'), isStrongest ? '\u2726 STRONGEST' : (isChosen ? 'CHOSEN TEAM' : (rank === 0 ? '★ BEST' : 'ALT ' + (rank + 1)))));
   head.appendChild(el('span', 'team-score', 'score ' + r.score.total.toFixed(1)));
+  if (isStrongest) {
+    const note = el('span', 'hint', 'raw power only — no fit, typing, caps or pins');
+    head.appendChild(note);
+    const off = el('button', 'sec sm', '\u00d7');
+    off.title = 'Hide this one-shot result';
+    off.onclick = () => { strongest = null; renderTeams(); };
+    head.appendChild(off);
+  }
   if (isChosen) {
     const lv = el('button', 'sec sm', 'Set levels…');
     lv.title = 'Edit the levels of every member of this team at once';
@@ -4937,7 +4999,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v90'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v91'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

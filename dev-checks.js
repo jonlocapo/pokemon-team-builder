@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, buildStrongest, strongestState: () => strongest, renderTeamCard, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -184,6 +184,39 @@ console.log('--- gender forms (Basculegion-F / Meowstic-F / Indeedee-F / Oinkolo
   ok('resolver maps Basculegion-F', res.resolve(1234) === 902 && res.formOf(1234) === 10248, [res.resolve(1234), res.formOf(1234)]);
   ok('resolver maps Meowstic-F / Indeedee-F / Oinkologne-F', res.formOf(1155) === 10025 && res.formOf(1225) === 10186 && res.formOf(1300) === 10254, [res.formOf(1155), res.formOf(1225), res.formOf(1300)]);
   ok('Meowstic megas are labelled by gender', forms(678).some(f => f.label === 'Meowstic (Mega M)') && forms(678).some(f => f.label === 'Meowstic (Mega F)'), forms(678).map(f => f.label));
+}
+
+console.log('--- secret strongest switch ---');
+{
+  const mkS = (id, sp, lv) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: lv, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  api.state.settings.levelTarget = 25;
+  api.state.settings.factors.hardCap = 1;
+  api.state.settings.factors.maxAtCap = 0;
+  api.state.settings.factors.maxTerminal = 2;
+  // a strong OVER-target body the normal rules exclude + a pinned weak one
+  api.state.box = [mkS(1, 149, 60), mkS(2, 248, 55), mkS(3, 130, 50), mkS(4, 6, 48), mkS(5, 9, 46), mkS(6, 3, 44), mkS(7, 10, 3)];
+  api.state.box[6].pinned = true;
+  const normal = api.searchTeams();
+  const normalIds = normal[0].team.map(x => x.e.id);
+  api.buildStrongest();
+  const st = api.strongestState();
+  const strongIds = st.teams[0].team.map(x => x.e.id);
+  ok('strongest result exists', !!st && st.teams.length > 0, st && st.teams.length);
+  ok('strongest uses the over-target bodies the rules exclude', strongIds.includes(1) && strongIds.includes(2), [normalIds, strongIds]);
+  ok('strongest ignores pins', !strongIds.includes(7), [normalIds, strongIds]);
+  ok('strongest is a full team', st.teams[0].team.length === 6, st.teams[0].team.length);
+  // settings and pins are restored afterwards
+  ok('settings restored after the one-shot', api.getState().settings.weights.stats === 100 && api.getState().settings.weights.typing === 60 && api.getState().settings.factors.hardCap === 1, { w: api.getState().settings.weights.typing, hc: api.getState().settings.factors.hardCap });
+  ok('pin restored after the one-shot', api.getState().box.find(e => e.id === 7).pinned === true);
+  // the UI shows the switch and the card
+  api.renderTeams();
+  const walk = (n, pred, out) => { out = out || []; if (!n) return out; if (pred(n)) out.push(n); for (const c of n.children || []) walk(c, pred, out); return out; };
+  const list = api.doc.getElementById('teamList');
+  ok('secret switch is at the bottom of the choices', walk(list, n => String(n.className || '').includes('secret-switch')).length === 1);
+  ok('strongest card is rendered', walk(list, n => String(n.textContent).includes('STRONGEST')).length >= 1);
+  api.state.settings.factors.maxAtCap = 2;
+  api.state.settings.factors.hardCap = 1;
+  api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
 process.exit(fail ? 1 : 0);
