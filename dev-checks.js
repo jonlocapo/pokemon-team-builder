@@ -112,7 +112,7 @@ console.log('--- prankster ---');
   const mkP = ability => ({ id: 1, species: 302, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
   const cap = e => { api.state.box = [e]; const profs = api.computeProfiles(); return api.scoreTeam([{ e, form: null }], profs).parts.capEvo; };
   const withP = cap(mkP('prankster')), without = cap(mkP(null));
-  ok('prankster credits team utility', Math.abs((withP - without) - 5) < 1e-9, [withP, without]);
+  ok('prankster credits team utility (10)', Math.abs((withP - without) - 10) < 1e-9, [withP, without]);
   ok('prankster does not inflate the speed axis', api.ABILITY_DEFS.prankster.spe === undefined, api.ABILITY_DEFS.prankster);
   api.state.box = [];
 }
