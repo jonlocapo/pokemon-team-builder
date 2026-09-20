@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -134,6 +134,17 @@ console.log('--- level hygiene ---');
   const teams = api.searchTeamsHeuristic();
   const bad = teams.some(t => t.team.some(x => (x.e.id === 1 || x.e.id === 2)));
   ok('at-cap copies (number and string) are never fielded', !bad, teams.map(t => t.team.map(x => x.e.id + ':' + x.e.level)));
+  // the setter itself validates: nothing can store a string or a float
+  const e1 = {}; api.setLevel(e1, '42');
+  ok('setLevel converts numeric strings', e1.level === 42 && typeof e1.level === 'number', [e1.level, typeof e1.level]);
+  const e2 = {}; api.setLevel(e2, 41.6);
+  ok('setLevel rounds floats', e2.level === 42, e2.level);
+  const e3 = {}; api.setLevel(e3, '');
+  ok('setLevel clears empty input', e3.level === null, e3.level);
+  const e4 = {}; api.setLevel(e4, 'nonsense');
+  ok('setLevel rejects junk', e4.level === null, e4.level);
+  const e5 = {}; api.setLevel(e5, 150);
+  ok('setLevel clamps out-of-range', e5.level === null, e5.level);
   api.state.settings.factors.maxAtCap = 2;
   api.state.box = [];
 }
