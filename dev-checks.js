@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -105,6 +105,16 @@ console.log('--- parallel plumbing ---');
   const sync = api.searchTeams();
   ok('an explicit sync search seeds the UI cache', api.searchCache() && api.searchCache().length > 0, api.searchCache() ? api.searchCache().length : 0);
   ok('cached teams are full and legal', api.searchCache().every(t => t.team.length === 6));
+}
+
+console.log('--- prankster ---');
+{
+  const mkP = ability => ({ id: 1, species: 302, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  const cap = e => { api.state.box = [e]; const profs = api.computeProfiles(); return api.scoreTeam([{ e, form: null }], profs).parts.capEvo; };
+  const withP = cap(mkP('prankster')), without = cap(mkP(null));
+  ok('prankster credits team utility', Math.abs((withP - without) - 5) < 1e-9, [withP, without]);
+  ok('prankster does not inflate the speed axis', api.ABILITY_DEFS.prankster.spe === undefined, api.ABILITY_DEFS.prankster);
+  api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
 process.exit(fail ? 1 : 0);
