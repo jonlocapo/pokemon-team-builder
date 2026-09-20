@@ -1,0 +1,110 @@
+// Compact regression suite (rebuilt after /tmp was cleaned): tabs, export/import, pins,
+// exact-vs-brute-force, and the parallel/worker plumbing invariants.
+const fs = require('fs');
+const html = fs.readFileSync(process.env.APP_HTML || 'pokemon-team-builder-beta.html', 'utf8');
+const code = html.match(/<script>([\s\S]*)<\/script>/)[1];
+function mkEl(tag) { const el = { tagName: String(tag).toUpperCase(), children: [], value: '', style: {}, dataset: {}, className: '', title: '', type: '', checked: false, disabled: false,
+  classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+  appendChild(c) { el.children.push(c); return c; }, remove() {}, addEventListener() {}, setAttribute() {}, focus() {}, click() {}, querySelector() { return null; }, querySelectorAll() { return []; } };
+  let _t = ''; Object.defineProperty(el, 'textContent', { get: () => _t, set: v => { _t = v == null ? '' : String(v); }, configurable: true });
+  Object.defineProperty(el, 'innerHTML', { get: () => '', set: () => { el.children = []; }, configurable: true });
+  Object.defineProperty(el, 'firstChild', { get: () => el.children[0] || null, configurable: true });
+  Object.defineProperty(el, 'lastChild', { get: () => el.children[el.children.length - 1] || null, configurable: true });
+  return el; }
+function boot(store) {
+  const cache = new Map();
+  const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
+  return new Function('document', 'localStorage', 'window', code + `
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+}
+let pass = 0, fail = 0;
+const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
+const store = (() => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), _m: m }; })();
+const api = boot(store);
+const box = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, species: i + 1, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 6 + ((i * 7) % 30), nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }));
+
+console.log('--- tabs ---');
+{
+  api.state.box = box(8);
+  api.state.settings.levelTarget = 31;
+  api.save();
+  const api2 = boot(store);       // reload from the same storage
+  ok('save/reload keeps the box', api2.getState().box.length === 8, api2.getState().box.length);
+  ok('save/reload keeps settings', api2.getState().settings.levelTarget === 31, api2.getState().settings.levelTarget);
+  api2.state.tabs.push({ id: 99, name: 'Second', settings: api2.mergeSettings({ levelTarget: 44 }), box: box(3) });
+  api2.setActiveTab(99);
+  api2.save();
+  const api3 = boot(store);
+  ok('second tab persists with its own box', api3.getState().tabs.length === 2 && api3.getState().box.length === 3, api3.getState().tabs.map(t => t.box.length));
+  ok('second tab keeps its own target', api3.getState().settings.levelTarget === 44, api3.getState().settings.levelTarget);
+}
+console.log('--- legacy (pre-tabs) save migrates ---');
+{
+  const s2 = (() => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; })();
+  s2.setItem('pkmnTeamBuilder_v2', JSON.stringify({ settings: { levelTarget: 42 }, box: box(5) }));
+  const a = boot(s2);
+  ok('legacy box becomes a tab', a.getState().tabs.length === 1 && a.getState().box.length === 5, a.getState().tabs.length);
+  ok('legacy settings merged with defaults', a.getState().settings.levelTarget === 42 && a.getState().settings.weights.stats === 100, a.getState().settings.levelTarget);
+}
+console.log('--- pins ---');
+{
+  const b = box(10);
+  b[0].pinned = true; b[1].pinned = true; b[1].level = 99;   // over the cap on purpose
+  api.state.box = b;
+  api.state.settings.levelTarget = 25;
+  api.state.settings.factors.hardCap = 1;
+  const teams = api.searchTeamsHeuristic();
+  ok('every team carries the pins', teams.every(t => t.team.some(x => x.e.id === 1) && t.team.some(x => x.e.id === 2)), teams.map(t => t.team.map(x => x.e.id)));
+  ok('pinned over-target survives the hard cap', teams.every(t => t.team.some(x => x.e.id === 2)));
+  api.state.settings.factors.hardCap = 0;
+}
+console.log('--- exact vs brute force (12 mons) ---');
+{
+  const b = [1, 4, 7, 10, 13, 16, 19, 21, 23, 27, 29, 32].map((sp, i) => ({ id: i + 1, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 6 + ((i * 5) % 28), nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }));
+  api.state.box = b;
+  const profs = api.computeProfiles();
+  const f = api.getState().settings.factors, tgt = api.getState().settings.levelTarget || 25;
+  const enforce = b.some(e => !profs.get(e.id).termCountable);
+  let best = -Infinity, tested = 0;
+  const idx = [];
+  const rec = start => {
+    if (idx.length === 6) {
+      const team = idx.map(i => ({ e: b[i], form: null }));
+      if (new Set(team.map(t => t.e.species)).size !== 6) return;
+      if (enforce && team.filter(t => profs.get(t.e.id).termCountable).length > (f.maxTerminal != null ? f.maxTerminal : 2)) return;
+      if (team.some(t => typeof t.e.level === 'number' && t.e.level > tgt)) return;
+      const sc = api.scoreTeam(team, profs);
+      tested++;
+      if (sc.total > best) best = sc.total;
+      return;
+    }
+    for (let i = start; i <= b.length - (6 - idx.length); i++) { idx.push(i); rec(i + 1); idx.pop(); }
+  };
+  rec(0);
+  const found = api.searchTeamsHeuristic()[0].score.total;
+  ok('heuristic matches the brute force', found >= best - 1e-9, [found, best, tested]);
+}
+console.log('--- parallel plumbing ---');
+{
+  const workerSrc = api.coreSourceText() + '\n' + api.WORKER_SHIM;
+  ok('core markers extract a worker source', workerSrc.length > 100000, workerSrc.length);
+  ok('worker shim is part of the source', /onmessage/.test(api.WORKER_SHIM));
+  // run the worker source exactly like a thread would: shim in, teams out
+  {
+    let posted = null;
+    const sandbox = { onmessage: null, postMessage: m => { posted = m; } };
+    new Function('self', workerSrc)(sandbox);
+    const proper = [1, 4, 7, 10, 13, 16, 19, 21, 23, 27, 29, 32, 35, 37];
+    api.state.box = proper.map((sp, i) => ({ id: i + 1, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 8 + ((i * 3) % 20), nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }));
+    sandbox.onmessage({ data: { box: api.getState().box, settings: api.getState().settings, shard: 0, seed: 7, deadlineMs: 400 } });
+    ok('worker shard returns legal teams', !!posted && posted.ok && posted.teams.length > 0 && posted.teams.every(t => t.team.length === 6), posted ? (posted.ok ? posted.teams.length : posted.error) : 'no reply');
+  }
+  ok('workers degrade gracefully in a plain environment', Array.isArray(api.ensureWorkers()));
+  const ui = api.searchTeamsForUI();       // never blocks; schedules the async pipeline
+  ok('UI path returns without searching', Array.isArray(ui), ui.length);
+  const sync = api.searchTeams();
+  ok('an explicit sync search seeds the UI cache', api.searchCache() && api.searchCache().length > 0, api.searchCache() ? api.searchCache().length : 0);
+  ok('cached teams are full and legal', api.searchCache().every(t => t.team.length === 6));
+}
+console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
+process.exit(fail ? 1 : 0);
