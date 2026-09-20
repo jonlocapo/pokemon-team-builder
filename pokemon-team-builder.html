@@ -1214,9 +1214,20 @@ function defensiveTypeScore(entry, form) {
 // Level mode gives members NO score multiplier — the level judgement is made once,
 // for the whole team, by the distribution fit in scoreTeam. This only reports the
 // at-cap status (the XP rule) and whether a level is on record.
+// A level is a number 1..100; anything else (null, '', a numeric string, a float from a
+// hand-edited save) is read as "no level" — which must NOT let a mon dodge the hard cap.
+function levelOf(entry) {
+  const v = entry && entry.level;
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 1 && v <= 100 ? Math.round(v) : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 1 && n <= 100 ? Math.round(n) : null;
+  }
+  return null;
+}
 function levelStatusOf(entry) {
   const T = state.settings.levelTarget || 1;
-  const lvl = (typeof entry.level === 'number' && entry.level >= 1 && entry.level <= 100) ? entry.level : null;
+  const lvl = levelOf(entry);
   return { atCap: lvl != null && lvl >= T };
 }
 // Ideal left-tail ladder (ascending): the tail ALWAYS reaches Lv1 and spreads with
@@ -1872,13 +1883,13 @@ function* searchTeamsHeuristicGen(budgetOpts) {
   const hardCapWanted = !!f.hardCap;
   const targetLv = state.settings.levelTarget || 25;
   const maxAtCapN = f.maxAtCap != null ? f.maxAtCap : 2;
-  const hardCapOn = hardCapWanted && box.some(e => typeof e.level !== 'number' || e.level < targetLv || (e.level === targetLv && maxAtCapN > 0));
+  const hardCapOn = hardCapWanted && box.some(e => { const l = levelOf(e); return l == null || l < targetLv || (l === targetLv && maxAtCapN > 0); });
   const atCapIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).atCap ? 1 : 0), 0);
   const capOk = (team, e) => {
     if (!setterCapOk(team, e)) return false;   // one weather + one terrain setter max
     if (!hardCapOn) return true;
-    const lvl = e.level;
-    if (typeof lvl !== 'number') return true;
+    const lvl = levelOf(e);
+    if (lvl == null) return true;
     if (lvl > targetLv) return false;
     if (lvl === targetLv) return atCapIn(team) < maxAtCapN;
     return true;
@@ -2078,9 +2089,10 @@ function* searchTeamsHeuristicGen(budgetOpts) {
       const v = prof.variantFor(t.form);
       if (v.isMega && ++mega > 1) return false;
       if (enforceTermCap && prof.termCountable && ++term > maxTerm) return false;
-      if (hardCapOn && !t.e.pinned && typeof t.e.level === 'number') {
-        if (t.e.level > targetLv) return false;
-        if (t.e.level === targetLv && ++atCap > maxAtCapN) return false;
+      const tlvl = levelOf(t.e);
+      if (hardCapOn && !t.e.pinned && tlvl != null) {
+        if (tlvl > targetLv) return false;
+        if (tlvl === targetLv && ++atCap > maxAtCapN) return false;
       }
     }
     return true;
@@ -2199,7 +2211,9 @@ function* searchTeamsHeuristicGen(budgetOpts) {
             if (st.idents.has(identKey({ e, form: v.form }))) return false;
             if (v.isMega && st.mega >= 1) return false;
             if (enforceTermCap && prof.termCountable && st.term >= maxTerm) return false;
-            if (hardCapOn && typeof e.level === 'number' && e.level === targetLv && st.atCap >= maxAtCapN) return false;
+            const elvl = levelOf(e);
+            if (hardCapOn && elvl != null && elvl === targetLv && st.atCap >= maxAtCapN) return false;
+            if (hardCapOn && elvl != null && elvl > targetLv) return false;
             return true;
           });
           if (!pick) continue;
@@ -2480,10 +2494,11 @@ function searchExactTeams(opts) {
       if (setsWeatherAbility(c.e) && wSetUsed >= 1) continue;
       if (setsTerrainAbility(c.e) && tSetUsed >= 1) continue;
       if (enforceTermCap && c.prof.termCountable && termUsed >= termCap) continue;
-      if (hardCapOn && !c.e.pinned && typeof c.e.level === 'number') {
+      const clvl = levelOf(c.e);
+      if (hardCapOn && !c.e.pinned && clvl != null) {
         // pins are forced members: the hard cap doesn't evict them (heuristic does the same)
-        if (c.e.level > targetLvEx) continue;
-        if (c.e.level === targetLvEx && atCapUsed >= maxAtCapEx) continue;
+        if (clvl > targetLvEx) continue;
+        if (clvl === targetLvEx && atCapUsed >= maxAtCapEx) continue;
       }
       const pOff = chosenOff.slice(), pAx = chosenAx.slice(), pRole = roleMask;
       const pStats = statsSum, pTs = typeSum, pUtil = utilSum, pMega = megaUsed, pTerm = termUsed, pAtCap = atCapUsed;
@@ -2540,9 +2555,10 @@ function* bestSwapsGen(team, profiles) {
       idents.add(k);
       if (prof.variantFor(x.form).isMega && ++mega > 1) return false;
       if (enforceTerm && prof.termCountable && ++term > maxTerm) return false;
-      if (f.hardCap && !x.e.pinned && typeof x.e.level === 'number') {
-        if (x.e.level > target) return false;
-        if (x.e.level === target && ++atCap > maxCap) return false;
+      const xlvl = levelOf(x.e);
+      if (f.hardCap && !x.e.pinned && xlvl != null) {
+        if (xlvl > target) return false;
+        if (xlvl === target && ++atCap > maxCap) return false;
       }
     }
     return true;
@@ -2927,7 +2943,7 @@ function renderBox() {
   const TSUM = state.settings.levelTarget || 25;
   summary.appendChild(mk(pv.filter(p => p.atCap).length, 'at/over cap', 'var(--bad)'));
   summary.appendChild(document.createTextNode(' · '));
-  summary.appendChild(mk(pv.filter(p => !p.atCap && (p.e.level == null || p.e.level < TSUM)).length, 'behind / unlevelled', 'var(--good)'));
+  summary.appendChild(mk(pv.filter(p => { const l = levelOf(p.e); return !p.atCap && (l == null || l < TSUM); }).length, 'behind / unlevelled', 'var(--good)'));
   summary.appendChild(document.createTextNode(' · '));
   summary.appendChild(mk(pv.filter(p => p.evoStatus === 'designated').length, 'evolving', 'var(--info)'));
   summary.appendChild(document.createTextNode(' · '));
@@ -3020,8 +3036,15 @@ function renderMonCard(e, p) {
   if (e.alpha) chips.appendChild(alphaIcon('Alpha — priority ×' + (state.settings.factors.alpha || 1.1)));
   if (e.excluded) chips.appendChild(el('span', 'tag excl', 'EXCLUDED'));
   const T = state.settings.levelTarget || 25;
-  if (p.atCap) chips.appendChild(el('span', 'tag atcap', (typeof e.level === 'number' && e.level > T) ? 'OVER CAP' : 'AT CAP'));
-  else chips.appendChild(el('span', 'tag behind', e.level == null ? 'NO LEVEL' : 'BEHIND'));
+  const lvlRaw = levelOf(e);
+  const capChip = p.atCap
+    ? el('span', 'tag atcap', (lvlRaw != null && lvlRaw > T) ? 'OVER CAP' : 'AT CAP')
+    : el('span', 'tag behind', lvlRaw == null ? 'NO LEVEL' : 'BEHIND');
+  capChip.title = 'level ' + JSON.stringify(e.level) + ' (' + typeof e.level + ') · target ' + T
+    + ' · hard cap ' + (state.settings.factors.hardCap ? 'on' : 'off')
+    + ' · max at-cap ' + (state.settings.factors.maxAtCap != null ? state.settings.factors.maxAtCap : 2)
+    + ' · counted as ' + (lvlRaw == null ? 'no level (wildcard)' : 'Lv' + lvlRaw);
+  chips.appendChild(capChip);
   if (p.evoStatus === 'designated') {
     const kids = evoChildrenOfEntry(e);
     const kidName = k => (SPECIES_BY_ID.get(k) ? SPECIES_BY_ID.get(k).name : (FORM_BY_ID.get(k) ? FORM_BY_ID.get(k).label : '?')) + (EVO_METHODS[k] ? ' ' + (METHOD_GLYPHS[EVO_METHODS[k]] || '') : '');
@@ -3066,7 +3089,7 @@ function renderMonCard(e, p) {
   const atTgt = e.level != null && e.level === tgt;
   const capBtn = el('button', 'sec sm', atTgt ? 'Target ' + tgt + ' ✓' : 'Target ' + tgt);
   capBtn.title = atTgt ? 'Already at the level target — click to re-set' : 'Set this Pokémon to the level target (' + tgt + ')';
-  capBtn.onclick = () => { e.level = tgt; save(); renderAll(); };
+  capBtn.onclick = () => { e.level = numIn(tgt, 1, 100, null); save(); renderAll(); };
   acts.appendChild(editBtn); acts.appendChild(capBtn);
   if (kids.length) { // the Evolve button vanishes once there is nothing left to evolve into
     const evoBtn = el('button', 'sec sm', 'Evolve');
@@ -3113,7 +3136,7 @@ function openTeamLevels() {
   const allTgt = el('button', 'sec', 'All to target (' + tgt + ')');
   allTgt.title = 'Set every member of the chosen team to the current target level';
   allTgt.onclick = () => {
-    for (const t of chosen.team) t.e.level = tgt;
+    for (const t of chosen.team) t.e.level = numIn(tgt, 1, 100, null);
     save(); renderAll();
     openTeamLevels();
   };
@@ -3146,6 +3169,7 @@ function renderTeams() {
   const t0 = performance.now();
   const results = searchTeamsForUI();
   const dt = Math.round(performance.now() - t0);
+  const stale = searchSigCache !== searchSignature();
   const list = document.getElementById('teamList');
   list.innerHTML = '';
   const chosen = chosenTeamResult();
@@ -3154,7 +3178,7 @@ function renderTeams() {
     list.appendChild(el('div', 'empty', pending ? 'searching…' : 'Box is empty'));
     return;
   }
-  document.getElementById('searchMeta').textContent = '';
+  document.getElementById('searchMeta').textContent = stale ? 'searching\u2026 (showing the previous result)' : '';
   if (collapsed) {
     list.appendChild(el('div', 'hint', (results.length ? '★ Best ' + results[0].score.total.toFixed(1) : 'Box is empty') + (chosen ? ' · chosen team ready' : '')));
     return;
@@ -3292,7 +3316,7 @@ function addToBox(species, form, opts) {
   // so copies still can't co-team. Tick a mega onto an existing individual via the
   // edit modal or mass edit instead.
   const entry = { id: uid++, species, form: fid, avail: availList, availBase: o.availBase !== false, pinned: false, excluded: false, level: null, nature: null, ability: null, shiny: false, alpha: false };
-  if (o.level != null && o.level >= 1 && o.level <= 100) entry.level = o.level;
+  entry.level = numIn(o.level, 1, 100, null);
   if (o.nature) entry.nature = o.nature;
   if (o.ability) entry.ability = o.ability;
   if (o.shiny) entry.shiny = true;
@@ -4868,7 +4892,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v86'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v87'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

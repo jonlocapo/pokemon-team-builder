@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -114,6 +114,27 @@ console.log('--- prankster ---');
   const withP = cap(mkP('prankster')), without = cap(mkP(null));
   ok('prankster credits team utility (10)', Math.abs((withP - without) - 10) < 1e-9, [withP, without]);
   ok('prankster does not inflate the speed axis', api.ABILITY_DEFS.prankster.spe === undefined, api.ABILITY_DEFS.prankster);
+  api.state.box = [];
+}
+
+console.log('--- level hygiene ---');
+{
+  const mkL = (id, level) => ({ id, species: 479, form: 10008, avail: [10008], availBase: true, pinned: false, excluded: false, level, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  api.state.settings.levelTarget = 42;
+  api.state.settings.factors.hardCap = 1;
+  api.state.settings.factors.maxAtCap = 0;
+  const atCap = lv => { api.state.box = [mkL(1, lv)]; return api.computeProfiles().get(1).atCap; };
+  ok('numeric level at target is at-cap', atCap(42) === true);
+  ok('string level at target is at-cap too', atCap('42') === true, atCap('42'));
+  ok('float level rounds into the cap', atCap(41.6) === true, atCap(41.6));
+  ok('level below target stays eligible', atCap(41) === false);
+  ok('no level stays a wildcard', atCap(null) === false);
+  // with maxAtCap 0 the search must not field the at-cap copies (number or string)
+  api.state.box = [mkL(1, 42), mkL(2, '42'), mkL(3, 41), mkL(4, 20), mkL(5, 10), mkL(6, 30), mkL(7, 28)];
+  const teams = api.searchTeamsHeuristic();
+  const bad = teams.some(t => t.team.some(x => (x.e.id === 1 || x.e.id === 2)));
+  ok('at-cap copies (number and string) are never fielded', !bad, teams.map(t => t.team.map(x => x.e.id + ':' + x.e.level)));
+  api.state.settings.factors.maxAtCap = 2;
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
