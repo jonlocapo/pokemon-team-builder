@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, buildStrongest, strongestState: () => strongest, renderTeamCard, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -216,6 +216,26 @@ console.log('--- secret strongest switch ---');
   ok('strongest card is rendered', walk(list, n => String(n.textContent).includes('STRONGEST')).length >= 1);
   api.state.settings.factors.maxAtCap = 2;
   api.state.settings.factors.hardCap = 1;
+  api.state.box = [];
+}
+
+console.log('--- -ate abilities keep their own STAB (Mega Pinsir) ---');
+{
+  const mkP = (form, ability) => ({ id: 1, species: 127, form: form || null, avail: form ? [form] : [], availBase: true, pinned: false, excluded: false, level: 40, nature: null, ability: ability || null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  const T = t => api.ALL_TYPES.indexOf(t);
+  // offBestArr[i] = best multiplier AGAINST a defender of type i
+  const cov = e => { api.state.box = [e]; const v = api.computeProfiles().get(1).bestVariant; return { vs_fighting: v.offBestArr[T('fighting')], vs_psychic: v.offBestArr[T('psychic')], vs_steel: v.offBestArr[T('steel')] }; };
+  const mega = cov(mkP(10040));                 // Mega Pinsir: Bug + Aerilate
+  ok('Mega Pinsir keeps Bug STAB (2x vs Psychic)', mega.vs_psychic === 2, mega);
+  ok('Mega Pinsir gains Flying coverage (2x vs Fighting)', mega.vs_fighting === 2, mega);
+  ok('Steel still walls it (0.5x)', mega.vs_steel === 0.5, mega);
+  const base = cov(mkP(null, 'aerilate'));      // same Aerilate on a base body, for the control? no: plain Pinsir
+  api.state.box = [{ id: 1, species: 127, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 40, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }];
+  const vPlain = api.computeProfiles().get(1).bestVariant;
+  ok('without Aerilate it has no Flying coverage (0.5x vs Fighting)', vPlain.offBestArr[T('fighting')] === 0.5, { vs_fighting: vPlain.offBestArr[T('fighting')] });
+  const norm = cov(mkP(null, 'normalize'));
+  ok('Normalize replaces coverage with Normal (1x vs Fighting/Psychic)', norm.vs_fighting === 1 && norm.vs_psychic === 1, norm);
+  ok("aerilate is the hack's 1.2x and additive", api.ABILITY_DEFS.aerilate.power === 1.2 && api.ABILITY_DEFS.aerilate.stabAdd === 'flying');
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');

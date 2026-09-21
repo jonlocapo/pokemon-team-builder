@@ -525,7 +525,8 @@ const STAT_LABEL = { hp:'HP', atk:'Atk', def:'Def', spa:'SpA', spd:'SpD', spe:'S
 //   bulk            multiplier on bulk component (HP·√(Def·SpD))
 //   power           multiplier on attack component (max(Atk,SpA)+0.25·min)
 //   chart           defensive type-chart overrides {type: mult} (0 = immunity, .5 = resist…)
-//   stabOverride    STAB type used for offensive coverage instead of the mon's types
+//   stabOverride    STAB type used for offensive coverage instead of the mon's types (normalize)
+//   stabAdd         extra attacking type added alongside the mon's own (the -ate abilities)
 //   coverage        ignore an immunity, e.g. scrappy: {normal:['ghost'],fighting:['ghost']}
 // Abilities not listed are rated 1.0 (below threshold → counted out).
 // Multiplier keys: atk/spa = physical/special attacking-stat multipliers (applied to the
@@ -542,8 +543,10 @@ const ABILITY_DEFS = {
   'tinted-lens':{power:1.2}, 'analytic':{power:1.2}, 'reckless':{power:1.2},
   'water-bubble':{power:1.2,chart:{fire:.5},sideTypes:{atk:['water'],spa:['water']},sideMult:1.5}, // water-type: water moves ~2x -> sweepiness x1.5
   'punk-rock':{power:1.15}, // +30% sound moves, ~half the pool only = 1.15 effective
-  'refrigerate':{power:1.2,stabOverride:'ice'}, 'pixilate':{power:1.2,stabOverride:'fairy'},
-  'aerilate':{power:1.2,stabOverride:'flying'}, 'galvanize':{power:1.2,stabOverride:'electric'},
+  // -ate abilities only retype Normal moves, so the mon keeps its own STAB coverage and
+  // gains the new type; Normalize retypes EVERY move, so it replaces the coverage
+  'refrigerate':{power:1.2,stabAdd:'ice'}, 'pixilate':{power:1.2,stabAdd:'fairy'},
+  'aerilate':{power:1.2,stabAdd:'flying'}, 'galvanize':{power:1.2,stabAdd:'electric'},
   'normalize':{power:1.2,stabOverride:'normal'},
   'technician':{power:1.15}, 'protean':{power:1.15}, 'libero':{power:1.15}, 'download':{power:1.25}, // +1 stage to the better side, nearly always live
   // KO-based stat boosters: Protosynthesis-style highest-base-stat boost, but 1.3x for all
@@ -1235,7 +1238,8 @@ function defMults(entry, form) {
 // best offensive multiplier per defending type using this mon's STAB (ability overrides apply)
 function offBest(entry, form) {
   const ab = abilityDef(entry);
-  const stab = ab && ab.stabOverride ? [ab.stabOverride] : typesOf(entry, form);
+  let stab = ab && ab.stabOverride ? [ab.stabOverride] : typesOf(entry, form);
+  if (ab && ab.stabAdd) stab = stab.concat([ab.stabAdd]);
   const out = new Array(18);
   for (let i = 0; i < 18; i++) {
     const t = ALL_TYPES[i];
@@ -3152,6 +3156,7 @@ function renderMonCard(e, p) {
       if (ablDef.overall) bits.push('overall ×' + ablDef.overall);
       if (ablDef.chart) bits.push('type chart: ' + Object.entries(ablDef.chart).map(([t, m]) => t + ' ×' + m).join(', '));
       if (ablDef.stabOverride) bits.push('STAB → ' + ablDef.stabOverride);
+      if (ablDef.stabAdd) bits.push('+' + ablDef.stabAdd + ' attacks (Normal moves retyped)');
       if (ablDef.utility) bits.push('team utility +' + ablDef.utility);
       if (ablDef.setsWeather) bits.push('sets ' + ablDef.setsWeather + ' (needs this mon in the team)');
       if (ablDef.setsTerrain) bits.push('sets ' + ablDef.setsTerrain + ' terrain (needs this mon in the team)');
@@ -3606,6 +3611,7 @@ function entryEditorFields(body, entry, after) {
       if (def.bulk) bits.push('bulk ×' + def.bulk);
       if (def.chart) bits.push('type chart: ' + Object.entries(def.chart).map(([t, m]) => t + ' ×' + m).join(', '));
       if (def.stabOverride) bits.push('STAB → ' + def.stabOverride);
+      if (def.stabAdd) bits.push('+' + def.stabAdd + ' attacks (Normal moves retyped)');
       if (e.ability.replace(/^H:/, '') === 'forecast') bits.push('in weather: counts as Fire/Water/Ice type');
       if (def.coverage) bits.push('ignores ' + [...new Set(Object.values(def.coverage).flat())].join(', ') + ' immunity');
       if (def.utility) bits.push('team utility +' + def.utility);
@@ -3773,6 +3779,7 @@ function abilityNote(a) {
   if (def.bulk) bits.push('bulk×' + def.bulk);
   if (def.chart) bits.push('chart');
   if (def.stabOverride) bits.push('STAB→' + def.stabOverride);
+  if (def.stabAdd) bits.push('+' + def.stabAdd + 'atk');
   return bits.length ? '  [' + bits.join(' ') + ']' : '';
 }
 
@@ -4999,7 +5006,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v91'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v92'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
