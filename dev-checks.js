@@ -238,5 +238,21 @@ console.log('--- -ate abilities keep their own STAB (Mega Pinsir) ---');
   ok("aerilate is the hack's 1.2x and additive", api.ABILITY_DEFS.aerilate.power === 1.2 && api.ABILITY_DEFS.aerilate.stabAdd === 'flying');
   api.state.box = [];
 }
+
+console.log('--- evolving flag: owning the evolution drops it (split evos need every branch) ---');
+{
+  const mkF = (id, sp, shiny) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: !!shiny, alpha: false, ivs: null, evs: null, srcKey: null });
+  const status = box => { api.state.box = box; return api.computeProfiles().get(1).evoStatus; };
+  ok('Pichu alone keeps evolving', status([mkF(1, 172)]) === 'designated', status([mkF(1, 172)]));
+  ok('Pichu with a Pikachu is done', status([mkF(1, 172), mkF(2, 25)]) === 'terminal');
+  ok('Pichu with a Raichu is done (base satisfies the Alolan-Raichu goal)', status([mkF(1, 172), mkF(2, 26)]) === 'terminal');
+  ok('shiny Pichu with a Raichu keeps evolving', status([mkF(1, 172, true), mkF(2, 26)]) === 'designated');
+  ok('Ralts with only a Gallade keeps evolving', status([mkF(1, 280), mkF(2, 475)]) === 'designated');
+  ok('Ralts with Gallade + Gardevoir is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 282)]) === 'terminal');
+  ok('Ralts with Gallade + Kirlia is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 281)]) === 'terminal');
+  ok('Ralts with two Kirlias is done', status([mkF(1, 280), mkF(2, 281), mkF(3, 281)]) === 'terminal');
+  ok('Gloom beside a Vileplume still reaches Bellossom', status([mkF(1, 44), mkF(2, 45)]) === 'designated');
+  api.state.box = [];
+}
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
 process.exit(fail ? 1 : 0);

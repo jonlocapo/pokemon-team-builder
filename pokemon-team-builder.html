@@ -1433,7 +1433,14 @@ function computeProfiles() {
       // branch (own a Roserade but skipped keeping a Roselia? reaching Roselia is moot —
       // you're already beyond it, so it must not count as a missing goal for Budew).
       const beyondG = descendantsOf(g, formVariantOfId(g));
-      const present = box.some(o => o.id !== e.id && (boxHas(o, g) || beyondG.has(o.species) || (o.form && beyondG.has(o.form))));
+      const gForm = FORM_BY_ID.get(g);
+      // Owning a regional evolution's BASE species counts as owning that evolution: a
+      // Raichu satisfies the "Alolan Raichu" goal, so a Pichu stops being pushed to
+      // evolve (its evolution already exists). Shinies keep the flag: they count as
+      // still-evolving by design.
+      const baseSatisfied = !e.shiny && !!gForm && box.some(o => o.id !== e.id && o.species === gForm.baseId);
+      const present = baseSatisfied
+        || box.some(o => o.id !== e.id && (boxHas(o, g) || beyondG.has(o.species) || (o.form && beyondG.has(o.form))));
       if (present) continue;
       anyGoal = true;
       let covered = false;
@@ -5006,7 +5013,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v92'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v93'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
