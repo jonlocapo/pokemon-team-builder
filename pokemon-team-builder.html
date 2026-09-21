@@ -173,12 +173,14 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .stat-row { display: grid; grid-template-columns: 24px 1fr 26px; gap: 4px; align-items: center; font-size: 10px; color: var(--muted); font-family: var(--mono); opacity: .9; }
 .stat-row .bar { height: 5px; background: transparent; border: 1px solid var(--ink2); border-radius: 4px 1px 4px 1px; overflow: hidden; }
 .stat-row .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #b3ada2, #d8d3c8); }
+/* hues from Soulgold's battle stat-change palettes (graphics/battle_anims/stat_change),
+   light half of each ramp so the bars stay pastel; HP keeps its green */
 .stat-row .bar.hp  > i { background: linear-gradient(90deg, #7cae7c, #a9d3a9); }
-.stat-row .bar.atk > i { background: linear-gradient(90deg, #c08c7a, #e0b3a3); }
-.stat-row .bar.def > i { background: linear-gradient(90deg, #c3ab72, #e2d6a6); }
-.stat-row .bar.spa > i { background: linear-gradient(90deg, #7a94b8, #a9c1de); }
-.stat-row .bar.spd > i { background: linear-gradient(90deg, #74a8a2, #a6d3cd); }
-.stat-row .bar.spe > i { background: linear-gradient(90deg, #a98cc0, #cdb3e0); }
+.stat-row .bar.atk > i { background: linear-gradient(90deg, #ffbdbd, #ff7373); }
+.stat-row .bar.def > i { background: linear-gradient(90deg, #a4deff, #5aa4f6); }
+.stat-row .bar.spa > i { background: linear-gradient(90deg, #ffa4de, #f65ab4); }
+.stat-row .bar.spd > i { background: linear-gradient(90deg, #9ceeff, #41bdde); }
+.stat-row .bar.spe > i { background: linear-gradient(90deg, #bdf6a4, #6acd52); }
 .stat-row .v { text-align: right; color: var(--ink); }
 .bst { font-size: 10px; color: var(--muted); }
 .mon-chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
@@ -259,12 +261,12 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .stat-preview { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 6px 0; }
 .sp-stat { text-align: center; font-size: 10px; color: var(--muted); background: rgba(244,239,227,.6); border-radius: 4px; padding: 3px 0; border: 1px solid var(--ink2); }
 .sp-stat > span:first-child { font-family: var(--mono); letter-spacing: .02em; }
-.sp-stat.hp  > span:first-child { color: #6f9f6f; }
-.sp-stat.atk > span:first-child { color: #b07d6b; }
-.sp-stat.def > span:first-child { color: #a68f5e; }
-.sp-stat.spa > span:first-child { color: #6f89ad; }
-.sp-stat.spd > span:first-child { color: #669c96; }
-.sp-stat.spe > span:first-child { color: #9879b0; }
+.sp-stat.hp  > span:first-child { color: #5f8f5f; }
+.sp-stat.atk > span:first-child { color: #d15c5c; }
+.sp-stat.def > span:first-child { color: #3f86c9; }
+.sp-stat.spa > span:first-child { color: #c4458f; }
+.sp-stat.spd > span:first-child { color: #2f9cb8; }
+.sp-stat.spe > span:first-child { color: #4f9a3d; }
 .sp-stat b { display: block; font-size: 12.5px; color: var(--ink); }
 .sp-stat .delta { font-size: 9.5px; }
 .delta.up { color: var(--good); }
@@ -5034,7 +5036,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v95'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v96'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
