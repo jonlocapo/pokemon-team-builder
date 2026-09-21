@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -252,6 +252,42 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   ok('Ralts with Gallade + Kirlia is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 281)]) === 'terminal');
   ok('Ralts with two Kirlias is done', status([mkF(1, 280), mkF(2, 281), mkF(3, 281)]) === 'terminal');
   ok('Gloom beside a Vileplume still reaches Bellossom', status([mkF(1, 44), mkF(2, 45)]) === 'designated');
+  api.state.box = [];
+}
+
+console.log('--- evolution targets are editable (toggles) ---');
+{
+  const mkE = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  // Pichu's natural targets include the Alolan Raichu FORM
+  api.state.box = [mkE(1, 172)];
+  const pichu = api.state.box[0];
+  const holder = api.doc.getElementById('evoHolder');
+  holder.innerHTML = '';
+  api.renderEvoPicker(holder, { species: 172, variant: '', nature: null, evoOverride: null, excludeId: 1, selfId: 1, onChange: v => { pichu.evoOverride = Array.isArray(v) ? v.slice() : (v ? [v] : null); } });
+  const walk = (n, out) => { out = out || []; if (!n) return out; if (String(n.className || '').includes('chip')) out.push(n); for (const c of n.children || []) walk(c, out); return out; };
+  let chips = walk(holder).filter(c => String(c.tagName) === 'SPAN');
+  ok('chips list every natural target plus Auto', chips.length === 3 && chips.map(c => c.textContent).join('|').includes('Raichu (Alolan)'), chips.map(c => c.textContent));
+  const alolan = chips.find(c => c.textContent.includes('Alolan'));
+  ok('all targets are on by default (Auto)', chips.filter(c => String(c.className).includes('on')).length >= 3, chips.map(c => c.className));
+  alolan.onclick();
+  ok('dropping a target stores the remaining set', JSON.stringify(pichu.evoOverride) === JSON.stringify([26]), pichu.evoOverride);
+  // with only Raichu left, a Kantonian Raichu in the box makes it done
+  api.state.box = [mkE(1, 172), mkE(2, 26)];
+  api.state.box[0].evoOverride = [26];
+  ok('with the Alolan target dropped, owning a Raichu ends evolving', api.computeProfiles().get(1).evoStatus === 'terminal', api.computeProfiles().get(1).evoStatus);
+  // and the remaining-target case still flags when it is NOT owned
+  api.state.box = [mkE(1, 172)];
+  api.state.box[0].evoOverride = [26];
+  ok('with one target kept and not owned, it still evolves', api.computeProfiles().get(1).evoStatus === 'designated', api.computeProfiles().get(1).evoStatus);
+  // split evo: drop Gardevoir, keep Gallade
+  api.state.box = [mkE(1, 280)];
+  const ralts = api.state.box[0];
+  holder.innerHTML = '';
+  api.renderEvoPicker(holder, { species: 280, variant: '', nature: null, evoOverride: null, excludeId: 1, selfId: 1, onChange: v => { ralts.evoOverride = Array.isArray(v) ? v.slice() : (v ? [v] : null); } });
+  chips = walk(holder).filter(c => String(c.tagName) === 'SPAN');
+  const gard = chips.find(c => c.textContent.includes('Gardevoir'));
+  gard.onclick();
+  ok('split evolutions can be narrowed to one branch', JSON.stringify(ralts.evoOverride) === JSON.stringify([475]), ralts.evoOverride);
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');

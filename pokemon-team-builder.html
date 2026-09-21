@@ -1049,7 +1049,11 @@ function renderEvoPicker(container, opts) {
   } else {
     suggestedId = suggestionForNewCopy(opts.species, opts.variant, opts.nature);
   }
-  const cur = Array.isArray(opts.evoOverride) && opts.evoOverride.length === 1 ? opts.evoOverride[0] : null;
+  // Chips are TOGGLES over the set of evolution targets this individual may take, so a
+  // target that doesn't exist in the game being played (Alolan Raichu, say) can simply be
+  // switched off. Auto = the natural chain.
+  const sel = Array.isArray(opts.evoOverride) && opts.evoOverride.length ? opts.evoOverride.slice() : null;
+  const isSel = id => (sel ? sel.includes(id) : true);
   const row = el('div', 'chip-row');
   const mk = (label, on, handler, title) => {
     const c = el('span', 'chip' + (on ? ' on' : ''), label);
@@ -1057,11 +1061,18 @@ function renderEvoPicker(container, opts) {
     c.onclick = handler;
     row.appendChild(c);
   };
-  mk('Auto', !cur, () => opts.onChange(null), 'Follow the natural evolution chain');
+  mk('Auto', !sel, () => opts.onChange(null), 'All natural evolution targets');
   ranked.forEach(r => {
     const suggested = r.id === suggestedId;
-    mk((suggested ? '\u2726 ' : '') + evoTargetName(r.id), cur === r.id, () => opts.onChange(r.id),
-      (suggested ? 'Suggested' + (opts.nature ? ' for ' + opts.nature : '') : evoTargetName(r.id)));
+    const on = isSel(r.id);
+    mk((suggested ? '\u2726 ' : '') + evoTargetName(r.id), on, () => {
+      const cur = sel ? sel.slice() : targets.slice();
+      const at = cur.indexOf(r.id);
+      if (at >= 0) cur.splice(at, 1); else cur.push(r.id);
+      // dropping every target is meaningless: fall back to Auto (all)
+      opts.onChange(cur.length === 0 || cur.length === targets.length ? null : cur);
+    }, (suggested ? 'Suggested' + (opts.nature ? ' for ' + opts.nature : '') + ' — ' : '')
+       + (on ? 'click to drop this evolution target' : 'click to keep this evolution target'));
   });
   container.appendChild(row);
   return true;
@@ -3732,7 +3743,7 @@ function openEdit(id, branches) {
     renderEvoPicker(ef, {
       species: e.species, variant: variantOf(e), nature: e.nature,
       evoOverride: e.evoOverride, excludeId: e.id, selfId: e.id,
-      onChange: id => { e.evoOverride = id ? [id] : null; save(); renderAll(); openEdit(e.id); },
+      onChange: v => { e.evoOverride = Array.isArray(v) ? v.slice() : (v ? [v] : null); save(); renderAll(); openEdit(e.id); },
     });
     const evoInp = document.createElement('input');
     evoInp.type = 'text';
@@ -3951,7 +3962,7 @@ function renderPendingAdd() {
     renderEvoPicker(card, {
       species: sp.id, variant: (vf && isSeparateForm(vf)) ? vf.variant : '',
       nature: e.nature, evoOverride: e.evoOverride, excludeId: -1,
-      onChange: id => { e.evoOverride = id ? [id] : null; upd(); },
+      onChange: v => { e.evoOverride = Array.isArray(v) ? v.slice() : (v ? [v] : null); upd(); },
     });
   }
   // row — Level | Nature | Ability
@@ -5013,7 +5024,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v93'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v94'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
