@@ -815,6 +815,10 @@ function migrateEntry(e) {
     const fid = typeof e.form === 'number' ? e.form : parseInt(e.form, 10);
     const f = Number.isFinite(fid) ? FORM_BY_ID.get(fid) : null;
     e.form = f ? f.id : null;
+    // a form knows its species: an old import/add could leave the base species behind
+    // (Slowpoke + Galarian Slowking), which kept the entry flagged as evolving and out
+    // of the fully-evolved count. Heal it here.
+    if (f && f.baseId && e.species !== f.baseId) e.species = f.baseId;
   }
   if (typeof e.species !== 'number') e.species = numIn(e.species, 0, 100000, 0);
   // one-time cleanup: imported IVs/EVs are not stored (entries use base-scale
@@ -5036,7 +5040,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v96'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v97'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

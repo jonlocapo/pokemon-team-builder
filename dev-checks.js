@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -288,6 +288,27 @@ console.log('--- evolution targets are editable (toggles) ---');
   const gard = chips.find(c => c.textContent.includes('Gardevoir'));
   gard.onclick();
   ok('split evolutions can be narrowed to one branch', JSON.stringify(ralts.evoOverride) === JSON.stringify([475]), ralts.evoOverride);
+  api.state.box = [];
+}
+
+console.log('--- form/species mismatch heals; auto evolved cap is enforced ---');
+{
+  // an old import/add could store Slowpoke (79) + Galarian Slowking (form 10172):
+  // the form supplied name/dex/typing, but the species still had evolutions
+  const bad = api.migrateEntry({ id: 1, species: 79, form: 10172, avail: [10172], availBase: true, pinned: false, excluded: false, level: 48, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  ok('a form heals its base species', bad.species === 199 && bad.form === 10172, [bad.species, bad.form]);
+  api.state.box = [bad];
+  const p = api.computeProfiles().get(1);
+  ok('healed Galarian Slowking is done evolving', p.evoStatus === 'terminal' && p.termCountable === true, [p.evoStatus, p.termCountable]);
+  // auto evolved cap is enforced by the search
+  const mkC = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  api.state.box = [mkC(1, 9), mkC(2, 6), mkC(3, 3), mkC(4, 130), mkC(5, 149), mkC(6, 248), mkC(7, 1), mkC(8, 4), mkC(9, 7), mkC(10, 10), mkC(11, 13), mkC(12, 16)];
+  api.state.settings.factors.maxTermAuto = 1;
+  const profs = api.computeProfiles();
+  const cap = api.effMaxTerminal(profs);
+  const counts = api.searchTeamsHeuristic().map(t => t.team.filter(x => profs.get(x.e.id).termCountable).length);
+  ok('auto cap > 0 and enforced', cap >= 1 && counts.every(c => c <= cap), { cap, counts });
+  api.state.settings.factors.maxTermAuto = 0;
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
