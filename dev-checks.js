@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -300,6 +300,14 @@ console.log('--- form/species mismatch heals; auto evolved cap is enforced ---')
   api.state.box = [bad];
   const p = api.computeProfiles().get(1);
   ok('healed Galarian Slowking is done evolving', p.evoStatus === 'terminal' && p.termCountable === true, [p.evoStatus, p.termCountable]);
+  // a self-targeting override (G-Slowking -> G-Slowking) or one picked back when it was
+  // Slowpoke (Slowbro/Slowking/G-Slowbro/G-Slowking) must not keep it flagged as evolving
+  for (const [why, sp, ovr] of [['self target', 199, [10172]], ['stale Slowpoke override', 79, [80, 199, 10165, 10172]]]) {
+    const m = api.migrateEntry({ id: 1, species: sp, form: 10172, avail: [10172], availBase: true, pinned: false, excluded: false, level: 48, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null, evoOverride: ovr });
+    api.state.box = [m];
+    const q = api.computeProfiles().get(1);
+    ok('override cleanup (' + why + ') -> done evolving', m.evoOverride === null && q.evoStatus === 'terminal', [m.evoOverride, q.evoStatus]);
+  }
   // auto evolved cap is enforced by the search
   const mkC = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
   api.state.box = [mkC(1, 9), mkC(2, 6), mkC(3, 3), mkC(4, 130), mkC(5, 149), mkC(6, 248), mkC(7, 1), mkC(8, 4), mkC(9, 7), mkC(10, 10), mkC(11, 13), mkC(12, 16)];
@@ -309,6 +317,26 @@ console.log('--- form/species mismatch heals; auto evolved cap is enforced ---')
   const counts = api.searchTeamsHeuristic().map(t => t.team.filter(x => profs.get(x.e.id).termCountable).length);
   ok('auto cap > 0 and enforced', cap >= 1 && counts.every(c => c <= cap), { cap, counts });
   api.state.settings.factors.maxTermAuto = 0;
+  api.state.box = [];
+}
+
+console.log('--- stale evolution plans cannot keep a mon "evolving" ---');
+{
+  const mig = o => api.migrateEntry(Object.assign({ level: 48, avail: [], availBase: true, pinned: false, excluded: false }, o));
+  ok('Slowking-G drops an unreachable plan (Slowbro)', mig({ id: 1, species: 199, form: 10172, evoOverride: [80] }).evoOverride === null);
+  ok('Slowking-G drops a self plan', mig({ id: 1, species: 199, form: 10172, evoOverride: [10172] }).evoOverride === null);
+  ok('a reachable plan survives (Ralts -> Gardevoir)', JSON.stringify(mig({ id: 1, species: 280, form: null, evoOverride: [282] }).evoOverride) === '[282]', mig({ id: 1, species: 280, form: null, evoOverride: [282] }).evoOverride);
+  // the open session heals on the next render (no reload needed)
+  api.state.box = [mig({ id: 1, species: 79, form: 10172, evoOverride: [80], avail: [10172] })];
+  api.renderAll();
+  const e = api.getState().box[0];
+  const p = api.computeProfiles().get(1);
+  ok('the open session heals on render', e.species === 199 && e.evoOverride === null && p.evoStatus === 'terminal', [e.species, e.evoOverride, p.evoStatus]);
+  // evolving consumes the planned target
+  api.state.box = [mig({ id: 1, species: 79, form: 10164, evoOverride: [10172], avail: [10164] })];
+  api.evolveEntry(1);
+  const e2 = api.getState().box[0];
+  ok('evolving consumes the planned target', e2.species === 199 && e2.form === 10172 && e2.evoOverride === null, [e2.species, e2.form, e2.evoOverride]);
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');

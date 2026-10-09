@@ -818,9 +818,18 @@ function migrateEntry(e) {
     // a form knows its species: an old import/add could leave the base species behind
     // (Slowpoke + Galarian Slowking), which kept the entry flagged as evolving and out
     // of the fully-evolved count. Heal it here.
-    if (f && f.baseId && e.species !== f.baseId) e.species = f.baseId;
+    if (f && f.baseId && e.species !== f.baseId) { e.species = f.baseId; e.evoOverride = null; }
   }
   if (typeof e.species !== 'number') e.species = numIn(e.species, 0, 100000, 0);
+  // only targets this mon can actually still become survive: a self-target or an
+  // unreachable stale goal (a Galarian Slowking still pointing at Slowbro) would read
+  // as a missing goal and keep the entry flagged as evolving forever
+  if (Array.isArray(e.evoOverride)) {
+    const vr = typeof variantOf === 'function' ? variantOf(e) : '';
+    const reach = evoChildrenOf(e.species, vr).length ? descendantsOf(e.species, vr) : new Set();
+    const own = e.evoOverride.filter(t => t !== e.species && t !== e.form && reach.has(t));
+    e.evoOverride = own.length ? own : null;
+  }
   // one-time cleanup: imported IVs/EVs are not stored (entries use base-scale
   // stats; the save stays the source of truth and re-derives them on re-import)
   e.ivs = null; e.evs = null;
@@ -3487,6 +3496,14 @@ function evolveEntry(id) {
     e.avail = (Array.isArray(e.avail) ? e.avail : []).filter(fid => { const f = FORM_BY_ID.get(fid); return !!(f && f.baseId === e.species); });
     if (e.form != null && !FORM_BY_ID.get(e.form)) e.form = null;
     if (e.form == null && !e.avail.length) e.availBase = true;
+    // the planned target list is consumed by evolving: clear it once the target is
+    // reached (or nothing can be evolved into any more), else the entry stays flagged
+    // as evolving forever
+    if (Array.isArray(e.evoOverride) && e.evoOverride.length) {
+      const kidsNow = evoChildrenOf(e.species, variantOf(e));
+      const target = e.evoOverride.length === 1 ? e.evoOverride[0] : null;
+      if ((target != null && (target === e.species || target === e.form)) || !kidsNow.length) e.evoOverride = null;
+    }
     save(); renderAll();
     // evolving from the edit dialog keeps it open, re-rendered on the evolved mon
     const ov = document.getElementById('editOverlay');
@@ -4321,7 +4338,22 @@ function scheduleScoring() {
   clearTimeout(scheduleTimer);
   scheduleTimer = setTimeout(() => { renderBox(); renderTeams(); }, 120);
 }
+// Normalise the active box in place (form/species pair, stale overrides, levels). Cheap
+// enough per render, and it means an already-open session heals without a reload.
+function healActiveBox() {
+  if (!Array.isArray(state.box)) return;
+  let changed = false;
+  for (const e of state.box) {
+    const fp = x => [x && x.species, x && x.form, Array.isArray(x && x.avail) ? x.avail.join(',') : '', Array.isArray(x && x.evoOverride) ? x.evoOverride.join(',') : '', x && x.level].join('|');
+    const before = fp(e);
+    migrateEntry(e);
+    if (fp(e) !== before) changed = true;
+  }
+  if (changed) { syncActiveTab(); save(); }
+}
+
 function renderAll() {
+  healActiveBox();
   renderTabs();
   renderSettings();
   renderBox();
@@ -5040,7 +5072,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v97'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v98'; const BUILD_TS = '2026-09-13';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
