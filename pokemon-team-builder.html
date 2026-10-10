@@ -1461,6 +1461,9 @@ function computeProfiles() {
     const canEvolve = kids.length > 0;
     if (!canEvolve) { status.set(e.id, 'terminal'); continue; }
     const desc = descendantsOfEntry(e);
+    // a shiny only answers to other shinies: a plain Charizard leaves a shiny Charmander
+    // evolving, while a shiny Charizard does satisfy a plain Charmander
+    const peers = e.shiny ? box.filter(o => o.shiny) : box;
     // missing goals = descendants not yet represented in the box
     let anyGoal = false;
     let uniqueGoal = false;
@@ -1474,13 +1477,13 @@ function computeProfiles() {
       // Raichu satisfies the "Alolan Raichu" goal, so a Pichu stops being pushed to
       // evolve (its evolution already exists). Shinies keep the flag: they count as
       // still-evolving by design.
-      const baseSatisfied = !e.shiny && !!gForm && box.some(o => o.id !== e.id && o.species === gForm.baseId);
+      const baseSatisfied = !e.shiny && !!gForm && peers.some(o => o.id !== e.id && o.species === gForm.baseId);
       const present = baseSatisfied
-        || box.some(o => o.id !== e.id && (boxHas(o, g) || beyondG.has(o.species) || (o.form && beyondG.has(o.form))));
+        || peers.some(o => o.id !== e.id && (boxHas(o, g) || beyondG.has(o.species) || (o.form && beyondG.has(o.form))));
       if (present) continue;
       anyGoal = true;
       let covered = false;
-      for (const o of box) {
+      for (const o of peers) {
         if (o.id === e.id) continue;
         if (!evoChildrenOfEntry(o).length) continue;
         // only a LATER-stage mon of the same line may take over the goal:
@@ -1491,7 +1494,7 @@ function computeProfiles() {
       if (!covered) { uniqueGoal = true; break; }
     }
     if (!canEvolve || !anyGoal || !uniqueGoal) { status.set(e.id, 'terminal'); continue; }
-    const key = e.species + '|' + (e.form || '');
+    const key = e.species + '|' + (e.form || '') + (e.shiny ? '|s' : '');
     if (!seenKey.has(key)) { status.set(e.id, 'designated'); seenKey.add(key); }
     else status.set(e.id, 'neutral');
   }

@@ -247,6 +247,11 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   ok('Pichu with a Pikachu is done', status([mkF(1, 172), mkF(2, 25)]) === 'terminal');
   ok('Pichu with a Raichu is done (base satisfies the Alolan-Raichu goal)', status([mkF(1, 172), mkF(2, 26)]) === 'terminal');
   ok('shiny Pichu with a Raichu keeps evolving', status([mkF(1, 172, true), mkF(2, 26)]) === 'designated');
+  ok('shiny Charmander with a plain Charizard keeps evolving', status([mkF(1, 4, true), mkF(2, 6)]) === 'designated');
+  ok('shiny Charmander with a plain Charmeleon keeps evolving', status([mkF(1, 4, true), mkF(2, 5)]) === 'designated');
+  ok('shiny Charmander with a shiny Charizard is done', status([mkF(1, 4, true), mkF(2, 6, true)]) === 'terminal');
+  ok('plain Charmander with a shiny Charizard is done', status([mkF(1, 4), mkF(2, 6, true)]) === 'terminal');
+  ok('shiny Charmander after a plain Charmander keeps evolving', status([mkF(2, 4), mkF(1, 4, true)]) === 'designated');
   ok('Ralts with only a Gallade keeps evolving', status([mkF(1, 280), mkF(2, 475)]) === 'designated');
   ok('Ralts with Gallade + Gardevoir is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 282)]) === 'terminal');
   ok('Ralts with Gallade + Kirlia is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 281)]) === 'terminal');
