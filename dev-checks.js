@@ -262,6 +262,27 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   ok('Ralts with Gallade + Kirlia is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 281)]) === 'terminal');
   ok('Ralts with two Kirlias is done', status([mkF(1, 280), mkF(2, 281), mkF(3, 281)]) === 'terminal');
   ok('Gloom beside a Vileplume still reaches Bellossom', status([mkF(1, 44), mkF(2, 45)]) === 'designated');
+  // two same-species pre-evolutions that between them must reach TWO finals are BOTH
+  // evolving (one Exeggutor, one Exeggutor-Alola), each committed to its own target
+  {
+    api.state.box = [mkF(1, 102, false, null), mkF(2, 102, false, null)];
+    const p = api.computeProfiles();
+    ok('two Exeggcutes are both evolving', p.get(1).evoStatus === 'designated' && p.get(2).evoStatus === 'designated', [p.get(1).evoStatus, p.get(2).evoStatus]);
+    ok('their targets are split (Exeggutor / Exeggutor-Alola)', new Set([p.get(1).evoTarget, p.get(2).evoTarget]).size === 2
+      && [p.get(1).evoTarget, p.get(2).evoTarget].every(t => t === 103 || t === 10114), [p.get(1).evoTarget, p.get(2).evoTarget]);
+  }
+  // a single-final line still needs only ONE copy: its twin stays neutral
+  {
+    api.state.box = [mkF(1, 4, false, null), mkF(2, 4, false, null)];
+    const p = api.computeProfiles();
+    ok('two Charmanders leave one evolving (Charizard is one final)', p.get(1).evoStatus === 'designated' && p.get(2).evoStatus === 'neutral', [p.get(1).evoStatus, p.get(2).evoStatus]);
+  }
+  // many finals accept as many copies as you have (up to the branch count)
+  {
+    api.state.box = [mkF(1, 133, false, null), mkF(2, 133, false, null)];
+    const p = api.computeProfiles();
+    ok('two Eevees are both evolving', p.get(1).evoStatus === 'designated' && p.get(2).evoStatus === 'designated', [p.get(1).evoStatus, p.get(2).evoStatus]);
+  }
   api.state.box = [];
 }
 

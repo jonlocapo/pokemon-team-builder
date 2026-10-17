@@ -1478,7 +1478,7 @@ function computeProfiles() {
   // Larvitar terminal); branched lines keep the branch that can still reach the missing
   // species (Gloom + Vileplume → Gloom stays designated to reach Bellossom).
   const status = new Map();
-  const seenKey = new Set();
+  const seenKey = new Map();
   // Ownership is form-exact: a form goal needs that form, a species goal needs the base
   // (unformed) entry. Weezing and Weezing-G are different targets, not interchangeable.
   const boxHas = (o, sid) => FORM_BY_ID.has(sid) ? o.form === sid : (o.species === sid && !o.form);
@@ -1493,6 +1493,7 @@ function computeProfiles() {
     // missing goals = descendants not yet represented in the box
     let anyGoal = false;
     let uniqueGoal = false;
+    let uniqueFinals = 0;
     for (const g of desc) {
       // a goal is also satisfied if the box already holds something PAST it on the same
       // branch (own a Roserade but skipped keeping a Roselia? reaching Roselia is moot —
@@ -1513,11 +1514,21 @@ function computeProfiles() {
         if (!desc.has(o.species) && !(o.form && desc.has(o.form))) continue;
         if (descendantsOfEntry(o).has(g)) { covered = true; break; }
       }
-      if (!covered) { uniqueGoal = true; break; }
+      if (!covered) {
+        uniqueGoal = true;
+        // A FINAL goal (nothing evolves out of it) is a slot one evolver can commit to.
+        // Counting them tells us how many same-species pre-evolutions are genuinely
+        // needed — two Exeggcute for Exeggutor + Exeggutor-Alola, but ONE Charmander for
+        // Charizard (Charmeleon is not a final). The old code kept only the first and
+        // demoted every later copy to neutral, which hid a legitimately-needed twin.
+        if (!beyondG.size) uniqueFinals++;
+      }
     }
     if (!canEvolve || !anyGoal || !uniqueGoal) { status.set(e.id, 'terminal'); continue; }
     const key = e.species + '|' + (e.form || '') + (e.shiny ? '|s' : '');
-    if (!seenKey.has(key)) { status.set(e.id, 'designated'); seenKey.add(key); }
+    const need = Math.max(1, uniqueFinals);
+    const used = seenKey.get(key) || 0;
+    if (used < need) { status.set(e.id, 'designated'); seenKey.set(key, used + 1); }
     else status.set(e.id, 'neutral');
   }
   const f = state.settings.factors;
@@ -1653,6 +1664,10 @@ function computeProfiles() {
   profiles.autoTermCap = autoStats && autoStats.cap != null ? autoStats.cap : manCap;
   profiles.fieldWeathers = boxWeathers;
   profiles.fieldTerrains = boxTerrains;
+  // the nature-fit target each split-line mon is committed to (two Exeggcute →
+  // Exeggutor / Exeggutor-Alola), so the card banner can show ONE target per mon
+  const evoPlan = evoSuggestionPlan();
+  for (const p of profiles.values()) p.evoTarget = evoPlan.get(p.e.id) != null ? evoPlan.get(p.e.id) : null;
   profCache = { sig, profiles, weather: ACTIVE_WEATHER, terrain: ACTIVE_TERRAIN };
   return profiles;
 }
@@ -3203,7 +3218,11 @@ function renderMonCard(e, p) {
   if (p.evoStatus === 'designated') {
     const kids = evoChildrenOfEntry(e);
     const kidName = k => (SPECIES_BY_ID.get(k) ? SPECIES_BY_ID.get(k).name : (FORM_BY_ID.get(k) ? FORM_BY_ID.get(k).label : '?')) + (EVO_METHODS[k] ? ' ' + (METHOD_GLYPHS[EVO_METHODS[k]] || '') : '');
-    const name = kids.length === 1 ? kidName(kids[0]) : kids.slice(0, 2).map(kidName).join(' | ') + (kids.length > 2 ? ' (+' + (kids.length - 2) + ')' : '');
+    // the nature-fit plan already pins ONE target per split-line mon (a second Exeggcute
+    // is pointed at Exeggutor-Alola); show that single target instead of the whole branch
+    const pick = p.evoTarget;
+    const name = pick != null ? kidName(pick)
+      : (kids.length === 1 ? kidName(kids[0]) : kids.slice(0, 2).map(kidName).join(' | ') + (kids.length > 2 ? ' (+' + (kids.length - 2) + ')' : ''));
     chips.appendChild(el('span', 'tag evo', 'EVOLVING→' + name));
   }
   if (p.evoStatus === 'terminal') chips.appendChild(el('span', 'tag term', 'DONE EVOLVING'));
@@ -5102,7 +5121,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v102'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v103'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
