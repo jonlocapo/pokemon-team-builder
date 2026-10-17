@@ -597,7 +597,7 @@ const ABILITY_DEFS = {
   'overcoat':{}, // weather-damage immunity is applied by the field rules (see SAND_IMMUNE_ABILITIES)
   'water-veil':{hp:1.05}, 'oblivious':{hp:1.05}, 'inner-focus':{hp:1.05}, 'sweet-veil':{hp:1.05},
   'clear-body':{overall:1.05}, 'white-smoke':{overall:1.05}, 'full-metal-body':{overall:1.05}, // stat-drop immunity: tiny overall buff
-  'neutralizing-gas':{overall:1.15}, // suppresses every other ability on the field: flat universal value
+  'neutralizing-gas':{hp:1.05, atk:1.05, def:1.05, spa:1.05, spd:1.05, spe:1.05}, // suppresses every other ability on the field: +5% to every stat (an omniboost)
   'moody':{hp:1.5, atk:1.5, def:1.5, spa:1.5, spd:1.5, spe:1.5}, // +2 one stat / -1 another every turn: an omniboost in practice
   'own-tempo':{hp:1.05, sideTypes:{atk:['normal','dragon'], spa:['grass']}}, // Petal Dance / Thrash / Outrage spam: 1.15 on the matching side+type
   'soundproof':{hp:1.05}, 'bulletproof':{hp:1.05},
@@ -5075,7 +5075,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v98'; const BUILD_TS = '2026-09-13';
+const BUILD_VER = 'v99'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
