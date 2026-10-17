@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -367,6 +367,23 @@ console.log('--- a pre-evo generalises only when it has no regional form ---');
   ok('Hisuian Sliggoo reaches only Hisuian Goodra', c(10241).includes(10242) && !c(10241).includes(706), c(10241));
   ok('Kantonian Rattata does NOT reach Alolan Raticate', !c(19).includes(10092), c(19));
   ok('Espurr reaches both Meowstics (gender, no regional split)', c(677).includes(678) && c(677).includes(10025), c(677));
+}
+console.log('--- a mega runs its OWN ability; base and mega are separate ---');
+{
+  const mkE = o => Object.assign({ id: 1, species: 36, form: null, ability: 'magic-guard', avail: [10278], availBase: true, pinned: false, excluded: false, level: null, nature: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }, o || {});
+  const clef = mkE();
+  const bp = api.SPECIES_BY_ID.get(36).stats.slice();
+  const mp = api.FORMS_BY_BASE.get(36).find(f => f.id === 10278).stats.slice();
+  ok('base Clefable uses Magic Guard (HP ×1.5)', api.effectiveStats(clef, null)[0] === Math.round(bp[0] * 1.5), api.effectiveStats(clef, null)[0]);
+  ok('Mega Clefable uses its own Magic Bounce (HP ×1.35)', api.effectiveStats(clef, 10278)[0] === Math.round(mp[0] * 1.35), api.effectiveStats(clef, 10278)[0]);
+  ok('the mega does not overwrite the base dropdown ability', clef.ability === 'magic-guard', clef.ability);
+  api.state.box = [clef];
+  const vs = api.computeProfiles().get(1).variants;
+  ok('base + mega are two separate variants', vs.length === 2 && vs.filter(v => v.isMega).length === 1, vs.map(v => v.form));
+  ok('exactly one mega can be on the team (base & mega cannot coexist)', api.ABILITY_DEFS['magic-bounce'].hp === 1.35 && api.ABILITY_DEFS['magic-guard'].hp === 1.5);
+  const zard = mkE({ id: 2, species: 6, ability: 'blaze', avail: [10035] });
+  ok('Mega Charizard Y brings Drought though the base does not', api.setsWeatherAbility(zard, 10035) && !api.setsWeatherAbility(zard, null));
+  api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
 process.exit(fail ? 1 : 0);

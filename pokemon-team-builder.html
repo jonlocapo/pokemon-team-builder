@@ -1137,8 +1137,20 @@ function descendantsOf(id, variant) {
   return seen;
 }
 
-function abilityDef(entry) {
-  const key = (entry.ability || '').replace(/^H:/, '');
+// The ability KEY a given (entry, form) actually runs with. A form that carries its own
+// abilities in the dex (a mega: Mega Clefable is Magic Bounce, base Clefable is not; also
+// regional forms) always uses those, so the base dropdown can never leak onto it. An
+// explicit entry.formAbilities[formId] override wins if present.
+function abilityKeyFor(entry, form) {
+  const f = formsFromArg(entry, form);
+  if (f && f.abilities && f.abilities.length) {
+    const ov = entry.formAbilities && entry.formAbilities[f.id];
+    return (ov || f.abilities[0] || '').replace(/^H:/, '');
+  }
+  return ((entry && entry.ability) || '').replace(/^H:/, '');
+}
+function abilityDef(entry, form) {
+  const key = abilityKeyFor(entry, form);
   const base = ABILITY_DEFS[key];
   if (!base) return base;
   let out = base;
@@ -1157,7 +1169,7 @@ function abilityDef(entry) {
 // with nature applied to the final value like the games do.
 function realStatsOf(entry, form) {
   const base = statsOf(entry, form).slice();
-  const ab = abilityDef(entry);
+  const ab = abilityDef(entry, form);
   if (ab) {
     if (ab.atkFn) base[1] = Math.round(ab.atkFn(base[1]));
     if (ab.defFn) base[2] = Math.round(ab.defFn(base[2]));
@@ -1248,7 +1260,7 @@ function effectiveStats(entry, form) {
     if (nat.up) base[STAT_IDX[nat.up]] = Math.round(base[STAT_IDX[nat.up]] * 1.1);
     if (nat.down) base[STAT_IDX[nat.down]] = Math.round(base[STAT_IDX[nat.down]] * 0.9);
   }
-  const ab = abilityDef(entry);
+  const ab = abilityDef(entry, form);
   if (ab) {
     if (ab.atkFn) base[1] = Math.round(ab.atkFn(base[1]));
     if (ab.defFn) base[2] = Math.round(ab.defFn(base[2]));
@@ -1267,7 +1279,7 @@ function effectiveStats(entry, form) {
 // defensive multiplier per incoming type (ability chart mods applied)
 function defMults(entry, form) {
   const types = typesOf(entry, form);
-  const ab = abilityDef(entry);
+  const ab = abilityDef(entry, form);
   const out = new Array(18);
   for (let i = 0; i < 18; i++) {
     const t = ALL_TYPES[i];
@@ -1285,7 +1297,7 @@ function defMults(entry, form) {
 }
 // best offensive multiplier per defending type using this mon's STAB (ability overrides apply)
 function offBest(entry, form) {
-  const ab = abilityDef(entry);
+  const ab = abilityDef(entry, form);
   let stab = ab && ab.stabOverride ? [ab.stabOverride] : typesOf(entry, form);
   if (ab && ab.stabAdd) stab = stab.concat([ab.stabAdd]);
   const out = new Array(18);
@@ -1517,7 +1529,7 @@ function computeProfiles() {
     // cap factor, evo factor, at-cap counts and training bonuses. (Real stats
     // are only for display — see the edit-modal preview.)
     const st = effectiveStats(Object.assign({}, e, { level: null, ivs: null, evs: null }), form);
-    const ab = abilityDef(e);
+    const ab = abilityDef(e, form);
     const powerRaw = Math.max(st[1], st[3]) + 0.25 * Math.min(st[1], st[3]);
     const power = powerRaw * (ab && ab.power ? ab.power : 1);
     const bulk = st[0] * Math.sqrt(st[2] * st[4]) * (ab && ab.bulk ? ab.bulk : 1);
@@ -1588,11 +1600,13 @@ function computeProfiles() {
     if (!variants.length) variants.push(buildVariant(e, BASE_FORM));
     const shinyMult = e.shiny ? (f.shiny || 1.1) : 1;
     const alphaMult = e.alpha ? (f.alpha || 1.1) : 1; // compounds with shiny (1.1 × 1.1)
-    const overallMult = abilityDef(e) && abilityDef(e).overall ? abilityDef(e).overall : 1;
     const pot = finalEvoBst(e);
     const curBst = bstOfSpeciesId(e.form ? e.form : e.species);
     const potDelta = Math.max(0, pot - curBst) / 100;
     for (const v of variants) {
+      // the OVERALL buff is per-variant too: a mega is a separate Pokémon with its own ability
+      const ovAb = abilityDef(e, v.form === null ? BASE_FORM : v.form);
+      const overallMult = ovAb && ovAb.overall ? ovAb.overall : 1;
       v.potential = pot;
       v.methodCode = mf.code;
       v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * overallMult;
@@ -1612,7 +1626,8 @@ function computeProfiles() {
         const av = buildVariantCtx(e, vf, w, t);
         const w0 = ACTIVE_WEATHER, t0 = ACTIVE_TERRAIN;
         ACTIVE_WEATHER = w; ACTIVE_TERRAIN = t;
-        const ov = abilityDef(e) && abilityDef(e).overall ? abilityDef(e).overall : 1;
+        const ovAb2 = abilityDef(e, vf);
+        const ov = ovAb2 && ovAb2.overall ? ovAb2.overall : 1;
         ACTIVE_WEATHER = w0; ACTIVE_TERRAIN = t0;
         av.potential = pot;
         av.methodCode = mf.code;
@@ -1760,7 +1775,7 @@ function scoreTeam(team, profiles) {
   // Team-conditional field: weather/terrain is live only when a setter is ON this team,
   // so a team without one falls back to each member's no-field variant. This is what
   // makes the optimizer trade a slot for the setter instead of getting it for free.
-  const abOf = t => ABILITY_DEFS[(t.e.ability || '').replace(/^H:/, '')];
+  const abOf = t => ABILITY_DEFS[abilityKeyFor(t.e, t.form)];
   const setterW = [], setterT = [];
   for (const t of team) {
     const ab = abOf(t);
@@ -1940,7 +1955,7 @@ function scoreTeam(team, profiles) {
   // passive utility abilities (pickup, harvest) credit the whole team — through
   // abilityDef so weather-conditional utility (harvest in sun) is included
   for (const x of picked) {
-    const ab = abilityDef(x.t.e);
+    const ab = abilityDef(x.t.e, x.t.form);
     if (ab && ab.utility) parts.capEvo += ab.utility;
   }
   const total = parts.stats * (w.stats / 100) + parts.statBalance * (w.statBalance / 100)
@@ -2192,8 +2207,8 @@ function* searchTeamsHeuristicGen(budgetOpts) {
     const ids = new Set(), idents = new Set();
     let mega = 0, term = 0, atCap = 0, wSet = 0, tSet = 0;
     for (const t of team) {
-      if (setsWeatherAbility(t.e) && ++wSet > 1) return false;
-      if (setsTerrainAbility(t.e) && ++tSet > 1) return false;
+      if (setsWeatherAbility(t.e, t.form) && ++wSet > 1) return false;
+      if (setsTerrainAbility(t.e, t.form) && ++tSet > 1) return false;
       if (ids.has(t.e.id)) return false;
       ids.add(t.e.id);
       const k = identKey({ e: t.e, form: t.form });
@@ -2605,8 +2620,8 @@ function searchExactTeams(opts) {
     for (const c of ent.vars) {                     // take first: greedy order seeds a strong incumbent
       if (identSet.has(c.key)) continue;
       if (c.v.isMega && megaUsed) continue;
-      if (setsWeatherAbility(c.e) && wSetUsed >= 1) continue;
-      if (setsTerrainAbility(c.e) && tSetUsed >= 1) continue;
+      if (setsWeatherAbility(c.e, c.v.form) && wSetUsed >= 1) continue;
+      if (setsTerrainAbility(c.e, c.v.form) && tSetUsed >= 1) continue;
       if (enforceTermCap && c.prof.termCountable && termUsed >= termCap) continue;
       const clvl = levelOf(c.e);
       if (hardCapOn && !c.e.pinned && clvl != null) {
@@ -2623,8 +2638,8 @@ function searchExactTeams(opts) {
       for (let a = 0; a < 4; a++) if (c.ax[a] > chosenAx[a]) chosenAx[a] = c.ax[a];
       if (c.roleIdx >= 0) roleMask |= (1 << c.roleIdx);
       if (c.v.isMega) megaUsed = true;
-      if (setsWeatherAbility(c.e)) wSetUsed++;
-      if (setsTerrainAbility(c.e)) tSetUsed++;
+      if (setsWeatherAbility(c.e, c.v.form)) wSetUsed++;
+      if (setsTerrainAbility(c.e, c.v.form)) tSetUsed++;
       const wasTerm = c.prof.termCountable;
       if (wasTerm) termUsed++;
       const wasAtCap = c.prof.atCap;
@@ -2658,8 +2673,8 @@ function* bestSwapsGen(team, profiles) {
     const ids = new Set(), idents = new Set();
     let mega = 0, term = 0, atCap = 0, wSet = 0, tSet = 0;
     for (const x of t) {
-      if (setsWeatherAbility(x.e) && ++wSet > 1) return false;
-      if (setsTerrainAbility(x.e) && ++tSet > 1) return false;
+      if (setsWeatherAbility(x.e, x.form) && ++wSet > 1) return false;
+      if (setsTerrainAbility(x.e, x.form) && ++tSet > 1) return false;
       if (ids.has(x.e.id)) return false;
       ids.add(x.e.id);
       const prof = profiles.get(x.e.id);
@@ -2701,14 +2716,14 @@ function* bestSwapsGen(team, profiles) {
 
 // A team carries at most one weather setter and one terrain setter: stacking them wastes
 // slots — once a setter is in, the whole team benefits from the field it brings.
-function setsWeatherAbility(e) { const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')]; return !!(ab && ab.setsWeather); }
-function setsTerrainAbility(e) { const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')]; return !!(ab && ab.setsTerrain); }
+function setsWeatherAbility(e, form) { const ab = ABILITY_DEFS[abilityKeyFor(e, form)]; return !!(ab && ab.setsWeather); }
+function setsTerrainAbility(e, form) { const ab = ABILITY_DEFS[abilityKeyFor(e, form)]; return !!(ab && ab.setsTerrain); }
 function setterCapOk(team, e) {
   let w = 0, t = 0;
   for (const x of team) {
     const en = x.e || x;
-    if (setsWeatherAbility(en)) w++;
-    if (setsTerrainAbility(en)) t++;
+    if (setsWeatherAbility(x.e, x.form)) w++;
+    if (setsTerrainAbility(x.e, x.form)) t++;
   }
   return !(setsWeatherAbility(e) && w >= 1) && !(setsTerrainAbility(e) && t >= 1);
 }
@@ -3420,7 +3435,7 @@ function renderTeamCard(r, rank, isChosen, isStrongest) {
     if (prof.evoStatus === 'designated') sub.appendChild(el('span', 'tag evo', 'evolving'));
     if (prof.evoStatus === 'terminal') sub.appendChild(el('span', 'tag term', 'done'));
     slot.appendChild(sub);
-    slot.appendChild(el('div', 'slot-sub', 'BSR ' + v.BSR.toFixed(0) + ' · PS ' + v.PS.toFixed(0) + ' / SS ' + v.SS.toFixed(0) + ' / PT ' + v.PT.toFixed(0) + ' / ST ' + v.ST.toFixed(0) + (t.e.ability ? ' · ' + prettyAbility(t.e.ability) : '')));
+    slot.appendChild(el('div', 'slot-sub', 'BSR ' + v.BSR.toFixed(0) + ' · PS ' + v.PS.toFixed(0) + ' / SS ' + v.SS.toFixed(0) + ' / PT ' + v.PT.toFixed(0) + ' / ST ' + v.ST.toFixed(0) + (t.e.ability ? ' · ' + prettyAbility(abilityKeyFor(t.e, v.form === null ? BASE_FORM : v.form)) : '')));
     slots.appendChild(slot);
   }
   card.appendChild(slots);
@@ -3564,9 +3579,9 @@ function entryEditorFields(body, entry, after) {
       const c = el('span', 'chip' + (on ? ' on' : ''), label);
       c.onclick = () => {
         if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = (e.availBase !== false) ? null : [...availSet][0] || null; }
-        else { availSet.add(fid); e.form = fid; }
+        else { availSet.add(fid); if (!isMegaFormId(fid)) e.form = fid; }
         e.avail = [...availSet];
-        const formAbil = fid ? abilitiesOf(e, fid) : null;
+        const formAbil = fid && !isMegaFormId(fid) ? abilitiesOf(e, fid) : null;
         if (formAbil && e.ability && !formAbil.includes(e.ability)) e.ability = formAbil[0] || null;
         after(e);
       };
@@ -3993,7 +4008,7 @@ function renderPendingAdd() {
       const c = el('span', 'chip' + (on ? ' on' : ''), label);
       c.onclick = () => {
         if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = (e.availBase !== false) ? null : [...availSet][0] || null; }
-        else { availSet.add(fid); e.form = fid; }
+        else { availSet.add(fid); if (!isMegaFormId(fid)) e.form = fid; }
         e.avail = [...availSet];
         upd();
       };
@@ -5087,7 +5102,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v101'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v102'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
