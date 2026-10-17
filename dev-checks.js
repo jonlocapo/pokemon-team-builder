@@ -241,11 +241,16 @@ console.log('--- -ate abilities keep their own STAB (Mega Pinsir) ---');
 
 console.log('--- evolving flag: owning the evolution drops it (split evos need every branch) ---');
 {
-  const mkF = (id, sp, shiny) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: !!shiny, alpha: false, ivs: null, evs: null, srcKey: null });
+  const mkF = (id, sp, shiny, form) => ({ id, species: sp, form: form || null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: !!shiny, alpha: false, ivs: null, evs: null, srcKey: null });
   const status = box => { api.state.box = box; return api.computeProfiles().get(1).evoStatus; };
   ok('Pichu alone keeps evolving', status([mkF(1, 172)]) === 'designated', status([mkF(1, 172)]));
   ok('Pichu with a Pikachu is done', status([mkF(1, 172), mkF(2, 25)]) === 'terminal');
-  ok('Pichu with a Raichu is done (base satisfies the Alolan-Raichu goal)', status([mkF(1, 172), mkF(2, 26)]) === 'terminal');
+  ok('Pichu with a base Raichu still evolves (Alolan-Raichu branch unmet)', status([mkF(1, 172), mkF(2, 26)]) === 'designated');
+  ok('Koffing with a Kanto Weezing still reaches Weezing-G', status([mkF(1, 109), mkF(2, 110)]) === 'designated');
+  ok('Koffing beside a Weezing-G still reaches the Kanto Weezing', status([mkF(1, 109), mkF(2, 110, false, 10167)]) === 'designated');
+  ok('Koffing with both Weezings is done', status([mkF(1, 109), mkF(2, 110), mkF(3, 110, false, 10167)]) === 'terminal');
+  ok('Espurr with a male Meowstic still reaches Meowstic-F', status([mkF(1, 677), mkF(2, 678)]) === 'designated');
+  ok('Espurr with both Meowstics is done', status([mkF(1, 677), mkF(2, 678), mkF(3, 678, false, 10025)]) === 'terminal');
   ok('shiny Pichu with a Raichu keeps evolving', status([mkF(1, 172, true), mkF(2, 26)]) === 'designated');
   ok('shiny Charmander with a plain Charizard keeps evolving', status([mkF(1, 4, true), mkF(2, 6)]) === 'designated');
   ok('shiny Charmander with a plain Charmeleon keeps evolving', status([mkF(1, 4, true), mkF(2, 5)]) === 'designated');

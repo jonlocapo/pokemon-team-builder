@@ -561,11 +561,12 @@ const ABILITY_DEFS = {
   'aerilate':{power:1.2,stabAdd:'flying'}, 'galvanize':{power:1.2,stabAdd:'electric'},
   'normalize':{power:1.2,stabOverride:'normal'},
   'technician':{power:1.15}, 'protean':{power:1.15}, 'libero':{power:1.15}, 'download':{power:1.25}, // +1 stage to the better side, nearly always live
-  // KO-based stat boosters: Protosynthesis-style highest-base-stat boost, but 1.3x for all
-  // (no weather needed — a KO is cheaper to line up than a field, hence lesser than 1.5x)
-  'moxie':{topStat:{mult:1.3,speMult:1.3}}, 'beast-boost':{topStat:{mult:1.3,speMult:1.3}},
-  'soul-heart':{topStat:{mult:1.3,speMult:1.3}}, 'chilling-neigh':{topStat:{mult:1.3,speMult:1.3}},
-  'grim-neigh':{topStat:{mult:1.3,speMult:1.3}},
+  // KO-based stat boosters, 1.3x (no weather needed — a KO is cheaper to line up than a
+  // field, hence lesser than Protosynthesis's 1.5x). Moxie/Chilling Neigh raise ATTACK only;
+  // Soul-Heart/Grim Neigh raise SP. ATK only; Beast Boost raises the mon's highest stat.
+  'moxie':{atk:1.3}, 'chilling-neigh':{atk:1.3},
+  'soul-heart':{spa:1.3}, 'grim-neigh':{spa:1.3},
+  'beast-boost':{topStat:{mult:1.3,speMult:1.3}},
   'pickup':{utility:3}, // out-of-battle item farming: a small passive bonus for the whole team
   'prankster':{utility:10}, // status moves go first: tempo/control for the whole team, no offense — credited through the team-rules part rather than Speed (speed feeds the sweeping axes)
   'defiant':{power:1.05}, 'competitive':{power:1.05},
@@ -944,12 +945,21 @@ const CAP = {
 };
 function capScale(x, mean, sd) { return (x - mean) / sd * 30 + 75; }
 function dexNo(entry) { return entry.species; }
+// A child species' gender forms are separate targets: evolving a female Espurr gives
+// Meowstic-F (not Meowstic-M), a White-Striped Basculin gives Basculegion M or F, etc.
+function withGenderForms(ids) {
+  const out = ids.slice();
+  for (const k of ids) for (const fm of (FORMS_BY_BASE.get(k) || [])) {
+    if (fm.kind === 'gender' && !out.includes(fm.id)) out.push(fm.id);
+  }
+  return out;
+}
 function evoChildrenOf(id, variant) {
   const sp = SPECIES_BY_ID.get(id);
   if (sp) {
     const evo = sp.evo;
     const kids = (evo && (variant && Object.prototype.hasOwnProperty.call(evo, variant) ? evo[variant] : evo[''])) || [];
-    if (variant) return kids;
+    if (variant) return withGenderForms(kids);
     // Base-variant entries may also reach a CHILD's regional form when the parent has no
     // form of that region itself: any Petilil can become a Hisuian Lilligant, but a Kanto
     // Wooper (which HAS a Paldean form) can never produce Clodsire.
@@ -961,10 +971,10 @@ function evoChildrenOf(id, variant) {
       if (!vkids) continue;
       for (const k of vkids) if (!out.includes(k)) out.push(k);
     }
-    return out;
+    return withGenderForms(out);
   }
   const f = FORM_BY_ID.get(id);
-  if (f) { const evo = SPECIES_BY_ID.get(f.baseId).evo; return (evo && (Object.prototype.hasOwnProperty.call(evo, f.variant) ? evo[f.variant] : evo[''])) || []; }
+  if (f) { const evo = SPECIES_BY_ID.get(f.baseId).evo; return withGenderForms((evo && (Object.prototype.hasOwnProperty.call(evo, f.variant) ? evo[f.variant] : evo[''])) || []); }
   return [];
 }
 function formVariantOfId(id) { const f = FORM_BY_ID.get(id); return f ? f.variant : ''; }
@@ -1455,7 +1465,9 @@ function computeProfiles() {
   // species (Gloom + Vileplume → Gloom stays designated to reach Bellossom).
   const status = new Map();
   const seenKey = new Set();
-  const boxHas = (o, sid) => o.species === sid || (o.form && o.form === sid);
+  // Ownership is form-exact: a form goal needs that form, a species goal needs the base
+  // (unformed) entry. Weezing and Weezing-G are different targets, not interchangeable.
+  const boxHas = (o, sid) => FORM_BY_ID.has(sid) ? o.form === sid : (o.species === sid && !o.form);
   for (const e of box) {
     const kids = evoChildrenOfEntry(e);
     const canEvolve = kids.length > 0;
@@ -1472,14 +1484,10 @@ function computeProfiles() {
       // branch (own a Roserade but skipped keeping a Roselia? reaching Roselia is moot —
       // you're already beyond it, so it must not count as a missing goal for Budew).
       const beyondG = descendantsOf(g, formVariantOfId(g));
-      const gForm = FORM_BY_ID.get(g);
-      // Owning a regional evolution's BASE species counts as owning that evolution: a
-      // Raichu satisfies the "Alolan Raichu" goal, so a Pichu stops being pushed to
-      // evolve (its evolution already exists). Shinies keep the flag: they count as
-      // still-evolving by design.
-      const baseSatisfied = !e.shiny && !!gForm && peers.some(o => o.id !== e.id && o.species === gForm.baseId);
-      const present = baseSatisfied
-        || peers.some(o => o.id !== e.id && (boxHas(o, g) || beyondG.has(o.species) || (o.form && beyondG.has(o.form))));
+      // distinct forms are distinct goals: owning Kanto Weezing does NOT satisfy the
+      // Weezing-Galarian goal (and vice versa), so a split line needs every branch; the
+      // only way to retire a branch you don't want is to drop it from the evo targets
+      const present = peers.some(o => o.id !== e.id && (boxHas(o, g) || beyondG.has(o.species) || (o.form && beyondG.has(o.form))));
       if (present) continue;
       anyGoal = true;
       let covered = false;
@@ -5075,7 +5083,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v99'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v100'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
