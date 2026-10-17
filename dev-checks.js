@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, doc: document, isRunning: () => searchRunning };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -348,6 +348,25 @@ console.log('--- stale evolution plans cannot keep a mon "evolving" ---');
   const e2 = api.getState().box[0];
   ok('evolving consumes the planned target', e2.species === 199 && e2.form === 10172 && e2.evoOverride === null, [e2.species, e2.form, e2.evoOverride]);
   api.state.box = [];
+}
+console.log('--- omniboost is per-stat; overall hits the rating directly ---');
+{
+  const mon = (sp, ab) => ({ id: 7, species: sp, form: null, ability: ab, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, avail: [], availBase: true, pinned: false, excluded: false });
+  const base = api.effectiveStats(mon(143, null));
+  const gas = api.effectiveStats(mon(143, 'neutralizing-gas'));
+  ok('neutralizing-gas multiplies EVERY stat', base.every((v, i) => gas[i] === Math.round(v * 1.05)), [base, gas]);
+  ok('Clear Body leaves the stats themselves untouched', api.effectiveStats(mon(143, 'clear-body')).every((v, i) => v === base[i]));
+  const g = api.ABILITY_DEFS['neutralizing-gas'], c = api.ABILITY_DEFS['clear-body'];
+  ok('omniboost and overall are distinct fields', !!g.omniboost && !g.overall && !!c.overall && !c.omniboost, [g, c]);
+}
+console.log('--- a pre-evo generalises only when it has no regional form ---');
+{
+  const c = id => api.evoChildrenOf(id, '');
+  ok('Goomy generalises to both Sliggoos', c(704).includes(705) && c(704).includes(10241), c(704));
+  ok('Sliggoo reaches only its own-region Goodra', c(705).length === 1 && c(705)[0] === 706, c(705));
+  ok('Hisuian Sliggoo reaches only Hisuian Goodra', c(10241).includes(10242) && !c(10241).includes(706), c(10241));
+  ok('Kantonian Rattata does NOT reach Alolan Raticate', !c(19).includes(10092), c(19));
+  ok('Espurr reaches both Meowstics (gender, no regional split)', c(677).includes(678) && c(677).includes(10025), c(677));
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
 process.exit(fail ? 1 : 0);

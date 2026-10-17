@@ -597,9 +597,9 @@ const ABILITY_DEFS = {
   'immunity':{hp:1.05}, 'insomnia':{hp:1.05}, 'vital-spirit':{hp:1.05}, 'limber':{hp:1.05}, 'own-tempo':{hp:1.05},
   'overcoat':{}, // weather-damage immunity is applied by the field rules (see SAND_IMMUNE_ABILITIES)
   'water-veil':{hp:1.05}, 'oblivious':{hp:1.05}, 'inner-focus':{hp:1.05}, 'sweet-veil':{hp:1.05},
-  'clear-body':{overall:1.05}, 'white-smoke':{overall:1.05}, 'full-metal-body':{overall:1.05}, // stat-drop immunity: tiny overall buff
-  'neutralizing-gas':{hp:1.05, atk:1.05, def:1.05, spa:1.05, spd:1.05, spe:1.05}, // suppresses every other ability on the field: +5% to every stat (an omniboost)
-  'moody':{hp:1.5, atk:1.5, def:1.5, spa:1.5, spd:1.5, spe:1.5}, // +2 one stat / -1 another every turn: an omniboost in practice
+  'clear-body':{overall:1.05}, 'white-smoke':{overall:1.05}, 'full-metal-body':{overall:1.05}, // stat-drop immunity: tiny buff straight to the OVERALL rating (BSR), not per-stat
+  'neutralizing-gas':{omniboost:1.05}, // suppresses every other ability on the field: +5% to EACH stat (an omniboost)
+  'moody':{omniboost:1.5}, // +2 one stat / -1 another every turn: an omniboost in practice
   'own-tempo':{hp:1.05, sideTypes:{atk:['normal','dragon'], spa:['grass']}}, // Petal Dance / Thrash / Outrage spam: 1.15 on the matching side+type
   'soundproof':{hp:1.05}, 'bulletproof':{hp:1.05},
   'water-absorb':{chart:{water:0}}, 'volt-absorb':{chart:{electric:0}}, 'lightning-rod':{chart:{electric:0}},
@@ -947,7 +947,7 @@ function capScale(x, mean, sd) { return (x - mean) / sd * 30 + 75; }
 function dexNo(entry) { return entry.species; }
 // A child species' gender forms are separate targets: evolving a female Espurr gives
 // Meowstic-F (not Meowstic-M), a White-Striped Basculin gives Basculegion M or F, etc.
-function withGenderForms(ids) {
+function withChildForms(ids) {
   const out = ids.slice();
   for (const k of ids) for (const fm of (FORMS_BY_BASE.get(k) || [])) {
     if (fm.kind === 'gender' && !out.includes(fm.id)) out.push(fm.id);
@@ -959,7 +959,7 @@ function evoChildrenOf(id, variant) {
   if (sp) {
     const evo = sp.evo;
     const kids = (evo && (variant && Object.prototype.hasOwnProperty.call(evo, variant) ? evo[variant] : evo[''])) || [];
-    if (variant) return withGenderForms(kids);
+    if (variant) return withChildForms(kids);
     // Base-variant entries may also reach a CHILD's regional form when the parent has no
     // form of that region itself: any Petilil can become a Hisuian Lilligant, but a Kanto
     // Wooper (which HAS a Paldean form) can never produce Clodsire.
@@ -971,10 +971,10 @@ function evoChildrenOf(id, variant) {
       if (!vkids) continue;
       for (const k of vkids) if (!out.includes(k)) out.push(k);
     }
-    return withGenderForms(out);
+    return withChildForms(out);
   }
   const f = FORM_BY_ID.get(id);
-  if (f) { const evo = SPECIES_BY_ID.get(f.baseId).evo; return withGenderForms((evo && (Object.prototype.hasOwnProperty.call(evo, f.variant) ? evo[f.variant] : evo[''])) || []); }
+  if (f) { const evo = SPECIES_BY_ID.get(f.baseId).evo; return withChildForms((evo && (Object.prototype.hasOwnProperty.call(evo, f.variant) ? evo[f.variant] : evo[''])) || []); }
   return [];
 }
 function formVariantOfId(id) { const f = FORM_BY_ID.get(id); return f ? f.variant : ''; }
@@ -1166,6 +1166,7 @@ function realStatsOf(entry, form) {
     if (ab.spd) base[4] = Math.round(base[4] * ab.spd);
     if (ab.spdFn) base[4] = Math.round(ab.spdFn(base[4]));
     if (ab.spe) base[5] = Math.round(base[5] * ab.spe);
+    if (ab.omniboost) for (let i = 0; i < 6; i++) base[i] = Math.round(base[i] * ab.omniboost);
     applyTopStat(ab, base);
   }
   applyWeatherStats(entry, form, base);
@@ -1256,6 +1257,7 @@ function effectiveStats(entry, form) {
     if (ab.spd) base[4] = Math.round(base[4] * ab.spd);
     if (ab.spdFn) base[4] = Math.round(ab.spdFn(base[4]));
     if (ab.spe) base[5] = Math.round(base[5] * ab.spe);
+    if (ab.omniboost) for (let i = 0; i < 6; i++) base[i] = Math.round(base[i] * ab.omniboost);
     applyTopStat(ab, base);
   }
   applyWeatherStats(entry, form, base);
@@ -3207,7 +3209,8 @@ function renderMonCard(e, p) {
       if (ablDef.spd) bits.push('SpD ×' + ablDef.spd);
       if (ablDef.spe) bits.push('Spe ×' + ablDef.spe);
       if (ablDef.bulk) bits.push('bulk ×' + ablDef.bulk);
-      if (ablDef.overall) bits.push('overall ×' + ablDef.overall);
+      if (ablDef.omniboost) bits.push('omniboost ×' + ablDef.omniboost + ' (every stat)');
+      if (ablDef.overall) bits.push('overall ×' + ablDef.overall + ' (direct to the rating)');
       if (ablDef.chart) bits.push('type chart: ' + Object.entries(ablDef.chart).map(([t, m]) => t + ' ×' + m).join(', '));
       if (ablDef.stabOverride) bits.push('STAB → ' + ablDef.stabOverride);
       if (ablDef.stabAdd) bits.push('+' + ablDef.stabAdd + ' attacks (Normal moves retyped)');
@@ -3679,7 +3682,8 @@ function entryEditorFields(body, entry, after) {
       if (def.utility) bits.push('team utility +' + def.utility);
       if (def.sideTypes) bits.push('side/type conditional ×' + (def.sideMult || 1.15) + ': ' + Object.entries(def.sideTypes).map(([s, ts]) => s + ':' + ts.join('/')).join(' '));
       if (def.wonderGuard) bits.push('only super-effective hits land (chart)');
-      if (def.overall) bits.push('overall ×' + def.overall);
+      if (def.omniboost) bits.push('omniboost ×' + def.omniboost + ' (every stat)');
+      if (def.overall) bits.push('overall ×' + def.overall + ' (direct to the rating)');
       if (def.setsWeather) bits.push('sets ' + def.setsWeather + ' (activates weather effects while building)');
       note.innerHTML = '<b>' + (bits.length ? bits.join(' · ') : 'rated neutral') + '</b>';
     } else { note.textContent = ''; }
@@ -5083,7 +5087,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v100'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v101'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
