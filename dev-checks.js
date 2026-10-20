@@ -249,6 +249,11 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   ok('Koffing with a Kanto Weezing still reaches Weezing-G', status([mkF(1, 109), mkF(2, 110)]) === 'designated');
   ok('Koffing beside a Weezing-G still reaches the Kanto Weezing', status([mkF(1, 109), mkF(2, 110, false, 10167)]) === 'designated');
   ok('Koffing with both Weezings is done', status([mkF(1, 109), mkF(2, 110), mkF(3, 110, false, 10167)]) === 'terminal');
+  ok('Aron with an Aggron set to its Mega is done', status([mkF(1, 304), mkF(2, 306, false, 10053)]) === 'terminal');
+  { const ag = mkF(2, 306); ag.avail = [10053];
+    ok('Aron with a mega-capable Aggron (base selected) is done', status([mkF(1, 304), ag]) === 'terminal'); }
+  { const m = mkF(1, 306); m.avail = [10053]; api.state.box = [m, mkF(2, 9), mkF(3, 3), mkF(4, 6), mkF(5, 130), mkF(6, 149), mkF(7, 248)];
+    ok('base and Mega of one Aggron never share a team', api.searchTeamsHeuristic().every(t => t.team.filter(x => x.e.id === 1).length <= 1)); }
   ok('Espurr with a male Meowstic still reaches Meowstic-F', status([mkF(1, 677), mkF(2, 678)]) === 'designated');
   ok('Espurr with both Meowstics is done', status([mkF(1, 677), mkF(2, 678), mkF(3, 678, false, 10025)]) === 'terminal');
   ok('shiny Pichu with a Raichu keeps evolving', status([mkF(1, 172, true), mkF(2, 26)]) === 'designated');

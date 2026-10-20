@@ -1481,7 +1481,14 @@ function computeProfiles() {
   const seenKey = new Map();
   // Ownership is form-exact: a form goal needs that form, a species goal needs the base
   // (unformed) entry. Weezing and Weezing-G are different targets, not interchangeable.
-  const boxHas = (o, sid) => FORM_BY_ID.has(sid) ? o.form === sid : (o.species === sid && !o.form);
+  // An entry owns every variant it can be picked as, like the search does: its base plus
+  // each ticked form (a mega-capable Aggron is both Aggron and Mega Aggron). Forms with no
+  // variant (Mega, Rotom-Heat) never replace the base species.
+  const boxHas = (o, sid) => {
+    if (FORM_BY_ID.has(sid)) return o.form === sid
+      || (!isSeparateForm(FORM_BY_ID.get(o.form)) && Array.isArray(o.avail) && o.avail.includes(sid));
+    return o.species === sid && (!o.form || formVariantOfId(o.form) === '');
+  };
   for (const e of box) {
     const kids = evoChildrenOfEntry(e);
     const canEvolve = kids.length > 0;
@@ -5121,7 +5128,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v103'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v104'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
