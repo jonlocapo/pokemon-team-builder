@@ -1,7 +1,7 @@
 // Compact regression suite (rebuilt after /tmp was cleaned): tabs, export/import, pins,
 // exact-vs-brute-force, and the parallel/worker plumbing invariants.
 const fs = require('fs');
-const html = fs.readFileSync(process.env.APP_HTML || 'pokemon-team-builder-beta.html', 'utf8');
+const html = fs.readFileSync(process.env.APP_HTML || 'pokemon-team-builder.html', 'utf8');
 const code = html.match(/<script>([\s\S]*)<\/script>/)[1];
 function mkEl(tag) { const el = { tagName: String(tag).toUpperCase(), children: [], value: '', style: {}, dataset: {}, className: '', title: '', type: '', checked: false, disabled: false,
   classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
@@ -409,6 +409,21 @@ console.log('--- a mega runs its OWN ability; base and mega are separate ---');
   ok('exactly one mega can be on the team (base & mega cannot coexist)', api.ABILITY_DEFS['magic-bounce'].hp === 1.35 && api.ABILITY_DEFS['magic-guard'].hp === 1.5);
   const zard = mkE({ id: 2, species: 6, ability: 'blaze', avail: [10035] });
   ok('Mega Charizard Y brings Drought though the base does not', api.setsWeatherAbility(zard, 10035) && !api.setsWeatherAbility(zard, null));
+  api.state.box = [];
+}
+console.log('--- Mega Dimension: Z megas present, cosmetic duplicate megas merged ---');
+{
+  const megas = sp => api.tickableFormsOf(sp).filter(f => f.kind === 'mega').map(f => f.label);
+  ok('Garchomp has Mega and Mega Z', megas(445).join() === 'Garchomp (Mega),Garchomp (Mega Z)', megas(445));
+  ok('Absol has Mega and Mega Z', megas(359).length === 2, megas(359));
+  ok('Lucario has Mega and Mega Z', megas(448).length === 2, megas(448));
+  ok('Magearna and Tatsugiri have one mega each', megas(801).length === 1 && megas(978).length === 1, [megas(801), megas(978)]);
+  const t = api.migrateEntry({ id: 1, species: 978, form: 10324, avail: [10323, 10324], availBase: true, level: 40 });
+  const m = api.migrateEntry({ id: 2, species: 801, form: null, avail: [10318], availBase: true, level: 40 });
+  ok('old Tatsugiri/Magearna mega saves move onto the one mega', t.form === 10322 && t.avail.join() === '10322' && m.avail.join() === '10317', [t.form, t.avail, m.avail]);
+  const g = api.migrateEntry({ id: 3, species: 445, form: null, avail: [10058, 10309], availBase: true, level: 50 });
+  api.state.box = [g];
+  ok('a Garchomp with both megas ticked scores base + 2 megas', api.computeProfiles().get(3).variants.length === 3);
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');

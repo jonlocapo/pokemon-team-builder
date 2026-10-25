@@ -1,0 +1,9 @@
+# game files and saves are never committed
+*.gb
+*.gba
+*.gbc
+*.nds
+*.sav
+*.ss[0-9]
+.DS_Store
+node_modules/

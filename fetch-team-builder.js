@@ -122,9 +122,13 @@ const CURATED_FORM_NAMES = new Set([
   'pikachu-starter', 'eevee-starter',
 ]);
 
+// cosmetic-only mega duplicates: one real mega per species (the pattern/colour is looks only)
+const COSMETIC_MEGA = { 'magearna-original-mega': 'magearna-mega',
+  'tatsugiri-droopy-mega': 'tatsugiri-curly-mega', 'tatsugiri-stretchy-mega': 'tatsugiri-curly-mega' };
+
 function formKindOf(name) {
   if (/-female$/.test(name)) return 'gender';   // the base species entry is the male
-  if (name.endsWith('-mega') || /-mega-[xy]$/.test(name)) return 'mega';
+  if (name.endsWith('-mega') || /-mega-[xyz]$/.test(name)) return 'mega';
   if (name.endsWith('-alola')) return 'alola';
   if (name.endsWith('-galar')) return 'galar';
   if (name.endsWith('-hisui')) return 'hisui';
@@ -171,8 +175,8 @@ function formVariant(name) {
 
 function formLabel(name, baseName) {
   if (FORM_LABEL[name]) return baseName + ' (' + FORM_LABEL[name] + ')';
-  if (/^(.+)-mega-[xy]$/.test(name)) {
-    const m = /^(.+)-mega-([xy])$/.exec(name);
+  if (/^(.+)-mega-[xyz]$/.test(name)) {
+    const m = /^(.+)-mega-([xyz])$/.exec(name);
     return prettyBase(m[1]) + ' (Mega ' + m[2].toUpperCase() + ')';
   }
   if (name.endsWith('-mega')) return baseName + ' (Mega)';
@@ -187,7 +191,7 @@ function formLabel(name, baseName) {
 
 function stripFormSuffix(name) {
   let b = name;
-  for (const suf of ['-mega-x', '-mega-y', '-mega', '-alola', '-galar', '-hisui', '-paldea',
+  for (const suf of ['-mega-x', '-mega-y', '-mega-z', '-mega', '-alola', '-galar', '-hisui', '-paldea',
     '-white-striped', '-bloodmoon', '-therian', '-wellspring', '-hearthflame', '-cornerstone',
     '-pom-pom', '-sensu', '-pau', '-school', '-meteor', '-noice', '-hero', '-zen', '-origin', '-sky',
     '-unbound', '-attack', '-defense', '-speed', '-black', '-white', '-dawn', '-dusk-wings', '-ultra',
@@ -217,6 +221,7 @@ async function main() {
   for (const [pokeId, name] of pokeNameById) {
     if (pokeId <= 1025) continue;
     if (name.includes('-totem')) continue; // totem variants: skip
+    if (COSMETIC_MEGA[name]) continue;
     const kind = formKindOf(name);
     if (kind === 'mega' || kind === 'alola' || kind === 'galar' || kind === 'hisui' || kind === 'paldea' ||
         kind === 'gender' || CURATED_FORM_NAMES.has(name)) {
@@ -313,7 +318,8 @@ async function main() {
     for (const [name, idx] of entries) {
       if (usedIdx.has(idx)) continue; // duplicate explicit values
       usedIdx.add(idx);
-      const norm = name.slice('SPECIES_'.length).toLowerCase().replace(/_/g, '-');
+      let norm = name.slice('SPECIES_'.length).toLowerCase().replace(/_/g, '-');
+      norm = COSMETIC_MEGA[norm] || norm;
       let pokeId = null;
       for (const [pid2, pname] of pokeNameById) { if (pname === norm) { pokeId = pid2; break; } }
       if (pokeId === null) { // gender-suffix tweaks and a few quirks
@@ -363,7 +369,7 @@ async function main() {
     if (!baseId) { console.warn('   !! could not map form to base:', formName); continue; }
     const base = pokeById.get(baseId);
     const baseDisp = EX_NAME.get(baseId) || prettyBase(base.name);
-    const label = formLabel(formName, baseDisp);
+    const label = formName === 'tatsugiri-curly-mega' ? 'Tatsugiri (Mega)' : formLabel(formName, baseDisp);
     const kind = formKindOf(formName);
     const variant = formVariant(formName);
     formMeta.push({ id: pokeId, baseId, kind, variant, label, name: formName });
