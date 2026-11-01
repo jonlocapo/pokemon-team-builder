@@ -2914,12 +2914,19 @@ async function driveAsync(it, token) {
   return { cancelled: false, value: r.value };
 }
 
+// A run whose box/settings changed underneath it drops its results. It must then hand
+// over to a fresh run: just stopping left the page on "searching..." until a refresh.
+function abandonSearch(token) {
+  if (token !== searchToken) return;
+  searchRunning = false; searchRunningSig = null;
+  renderTeams();          // re-render -> searchTeamsForUI starts a run for the current state
+}
 async function runSearchPipeline() {
   const token = ++searchToken;
   const sig = searchSignature();
   searchRunning = true;
   const fast = await driveAsync(searchTeamsGen({ fast: true, deadlineMs: 120 }), token);
-  if (fast.cancelled || searchSignature() !== sig) { if (token === searchToken) { searchRunning = false; searchRunningSig = null; } return; }
+  if (fast.cancelled || searchSignature() !== sig) return abandonSearch(token);
   searchSigCache = sig; searchResultsCache = fast.value || [];
   renderTeams();
   // full search: one sliced local run plus one shard per worker, all merged together
@@ -2927,7 +2934,7 @@ async function runSearchPipeline() {
   const jobs = workers.map((w, k) => askWorker(w, { box: state.box, settings: state.settings, shard: k, seed: ((Date.now() ^ (k * 2654435761)) >>> 0), deadlineMs: 900 }, 9000));
   const local = await driveAsync(searchTeamsGen({ fast: false, deadlineMs: 600 }), token);
   const remote = await Promise.all(jobs);
-  if (token !== searchToken || searchSignature() !== sig) { if (token === searchToken) { searchRunning = false; searchRunningSig = null; } return; }
+  if (token !== searchToken || searchSignature() !== sig) return abandonSearch(token);
   const sources = [];
   if (!local.cancelled && local.value) sources.push(...local.value);
   for (const r of remote) if (r) sources.push(...r);
@@ -5159,7 +5166,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v107'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v108'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

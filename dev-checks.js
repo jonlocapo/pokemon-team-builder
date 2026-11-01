@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -471,5 +471,23 @@ console.log('--- level editors never drop or shift typed levels ---');
   ok('Mass paste: closing the dialog applies pasted levels', api.state.box.map(e => e.level).join() === '30,31,32', api.state.box.map(e => e.level));
   api.state.box = [];
 }
-console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
-process.exit(fail ? 1 : 0);
+(async () => {
+  console.log('--- a box edit during a running search still ends with fresh teams ---');
+  {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const mk = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 20 + id, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+    api.state.chosenTeam = null;
+    api.state.box = [1, 4, 7, 10, 13, 16, 19, 21, 23, 25, 27, 29, 32, 35].map((sp, i) => mk(i + 1, sp));
+    api.searchTeamsForUI();                 // kicks the pipeline
+    await sleep(30);
+    ok('pipeline is running', api.isRunning());
+    api.state.box[0].level = 55;            // the user edits mid-search...
+    api.renderTeams();                      // ...and the page re-renders
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15000 && (api.isRunning() || api.searchSig() !== api.searchSignature())) await sleep(50);
+    ok('the search finishes on the edited box (no endless "searching")', api.searchSig() === api.searchSignature() && !api.isRunning(), { running: api.isRunning(), fresh: api.searchSig() === api.searchSignature(), ms: Date.now() - t0 });
+    api.state.box = [];
+  }
+  console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
+  process.exit(fail ? 1 : 0);
+})();
