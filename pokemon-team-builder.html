@@ -717,9 +717,14 @@ function numIn(v, lo, hi, def) {
   return (r < lo || r > hi) ? def : r;
 }
 // Every level write goes through this: numbers and numeric strings become a clean
-// integer 1..100, anything else becomes "no level". Nothing can store a string.
+// integer 1..100 and blank means "no level". A typo (4647, 0, "abc") is rejected and
+// keeps the current valid level instead of wiping it. Nothing can store a string.
 function setLevel(entry, value) {
-  entry.level = value == null || value === '' ? null : numIn(value, 1, 100, null);
+  if (value == null || value === '') { entry.level = null; return; }
+  const n = numIn(value, 1, 100, null);
+  if (n !== null) { entry.level = n; return; }
+  const cur = entry.level;
+  entry.level = Number.isInteger(cur) && cur >= 1 && cur <= 100 ? cur : null;
 }
 
 function floatIn(v, lo, hi, def) {
@@ -1147,6 +1152,9 @@ function descendantsOf(id, variant) {
 // regional forms) always uses those, so the base dropdown can never leak onto it. An
 // explicit entry.formAbilities[formId] override wins if present.
 function abilityKeyFor(entry, form) {
+  // ability "none" switches abilities off for every form (Legends Z-A has no abilities):
+  // a mega must not fall back to its dex ability when the player chose none
+  if (!entry || !entry.ability) return '';
   const f = formsFromArg(entry, form);
   if (f && f.abilities && f.abilities.length) {
     const ov = entry.formAbilities && entry.formAbilities[f.id];
@@ -3309,7 +3317,10 @@ function chosenTeamResult() {
   return { team, score: scoreTeam(team, computeProfiles()) };
 }
 
+// typed-but-unapplied level edits; closing a dialog applies them instead of dropping them
+let modalFlush = [];
 function openTeamLevels() {
+  modalFlush = [];
   const chosen = chosenTeamResult();
   if (!chosen) return;
   const body = document.getElementById('teamLevelsBody');
@@ -3329,16 +3340,21 @@ function openTeamLevels() {
     openTeamLevels();
   };
   acts.appendChild(allTgt);
-  const apply = el('button', '', 'Apply levels');
-  apply.onclick = () => {
+  const initial = ta.value;
+  const applyTyped = () => {
+    if (ta.value === initial) return;
     const lines = String(ta.value).split('\n');
     chosen.team.forEach((t, i) => {
       const v = parseInt((lines[i] || '').trim(), 10);
       if (!isNaN(v)) setLevel(t.e, v);
     });
-    save(); renderAll(); closeModal();
+    save(); renderAll();
   };
+  modalFlush.push(applyTyped);
+  const apply = el('button', '', 'Apply levels');
+  apply.onclick = closeModal;
   acts.appendChild(apply);
+  // Done used to close WITHOUT applying, silently dropping typed levels
   const done = el('button', 'sec', 'Done');
   done.onclick = closeModal;
   acts.appendChild(done);
@@ -4180,10 +4196,11 @@ function syncPickerList() {
 // ══════════════════════════════════════════════════════════════════
 function openMassEdit() {
   closeMenu();
+  modalFlush = [];
   const body = document.getElementById('massBody');
   body.innerHTML = '';
   const M = [
-    ['paste-levels', 'Levels column (one per line, in box order)', (r, v) => { if (String(v).trim() !== '') setLevel(r, v); }],
+    ['paste-levels', 'Levels column (one per line, in the order of the table below; a blank line skips that Pok\u00e9mon)', (r, v) => { if (String(v).trim() !== '') setLevel(r, v); }],
     ['paste-natures', 'Natures column (one per line)', (r, v) => { const n = v.trim().toLowerCase(); if (NATURES[n]) r.nature = n; }],
   ];
   for (const [id, label, apply] of M) {
@@ -4193,12 +4210,19 @@ function openMassEdit() {
     ta.rows = 4; ta.placeholder = '12\n14\n17\n…';
     ta.style.width = '100%';
     const btn = el('button', 'sec', 'Apply');
-    btn.onclick = () => {
-      const lines = ta.value.split(/\r?\n|,/).map(s => s.trim()).filter(Boolean);
+    // blank lines keep their position (dropping them shifted every later level onto the
+    // next Pok\u00e9mon); only trailing blanks are trimmed
+    const applyPaste = () => {
+      const lines = ta.value.split(/\r?\n|,/).map(s => s.trim());
+      while (lines.length && lines[lines.length - 1] === '') lines.pop();
+      if (!lines.length) return false;
       state.box.forEach((e, i) => { if (lines[i] !== undefined && lines[i] !== '') apply(e, lines[i]); });
-      save(); renderAll();
       ta.value = '';
+      save(); renderAll();
+      return true;
     };
+    modalFlush.push(applyPaste);
+    btn.onclick = () => { if (applyPaste()) openMassEdit(); };
     wrap.appendChild(ta); wrap.appendChild(btn);
     body.appendChild(wrap);
   }
@@ -4276,6 +4300,8 @@ function closeMenu() { document.getElementById('menuPop').style.display = 'none'
 function openSettings() { document.getElementById('settingsOverlay').style.display = 'flex'; closeMenu(); }
 function openAbout() { document.getElementById('aboutOverlay').style.display = 'flex'; closeMenu(); }
 function closeModal() {
+  const flush = modalFlush; modalFlush = [];
+  for (const fn of flush) fn();
   for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay', 'teamLevelsOverlay', 'aboutOverlay']) {
     const elX = document.getElementById(id);
     if (elX) elX.style.display = 'none';
@@ -5133,7 +5159,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v105'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v107'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

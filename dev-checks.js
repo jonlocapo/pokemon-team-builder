@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -409,6 +409,11 @@ console.log('--- a mega runs its OWN ability; base and mega are separate ---');
   ok('exactly one mega can be on the team (base & mega cannot coexist)', api.ABILITY_DEFS['magic-bounce'].hp === 1.35 && api.ABILITY_DEFS['magic-guard'].hp === 1.5);
   const zard = mkE({ id: 2, species: 6, ability: 'blaze', avail: [10035] });
   ok('Mega Charizard Y brings Drought though the base does not', api.setsWeatherAbility(zard, 10035) && !api.setsWeatherAbility(zard, null));
+  // ability none (Legends Z-A has no abilities) is none on the mega too
+  const cham = mkE({ id: 3, species: 308, ability: null, avail: [10054] });
+  const chamMega = api.FORMS_BY_BASE.get(308).find(f => f.id === 10054).stats;
+  ok('ability none: Mega Medicham gets no Pure Power', api.effectiveStats(cham, 10054)[1] === chamMega[1], [api.effectiveStats(cham, 10054)[1], chamMega[1]]);
+  ok('ability none: Mega Charizard Y sets no Drought', !api.setsWeatherAbility(mkE({ id: 4, species: 6, ability: null, avail: [10035] }), 10035));
   api.state.box = [];
 }
 console.log('--- Mega Dimension: Z megas present, cosmetic duplicate megas merged ---');
@@ -424,6 +429,46 @@ console.log('--- Mega Dimension: Z megas present, cosmetic duplicate megas merge
   const g = api.migrateEntry({ id: 3, species: 445, form: null, avail: [10058, 10309], availBase: true, level: 50 });
   api.state.box = [g];
   ok('a Garchomp with both megas ticked scores base + 2 megas', api.computeProfiles().get(3).variants.length === 3);
+  api.state.box = [];
+}
+console.log('--- level editors never drop or shift typed levels ---');
+{
+  const mkL = (id, sp, level) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+  const kids = (id, tag) => api.doc.getElementById(id).children.flatMap(function walk(c) { return [c].concat((c.children || []).flatMap(walk)); }).filter(c => c.tagName === tag);
+  const btn = (id, txt) => kids(id, 'BUTTON').find(b => b.textContent === txt);
+  // Set levels... : typing then pressing Done saves (it used to discard)
+  api.state.box = [mkL(1, 308, 40), mkL(2, 6, 46)];
+  api.state.chosenTeam = [{ id: 1, form: null }, { id: 2, form: null }];
+  api.openTeamLevels();
+  kids('teamLevelsBody', 'TEXTAREA')[0].value = '47\n48';
+  btn('teamLevelsBody', 'Done').onclick();
+  ok('Set levels: Done keeps typed levels', api.state.box.map(e => e.level).join() === '47,48', api.state.box.map(e => e.level));
+  // closing by the backdrop (closeModal) also applies
+  api.openTeamLevels();
+  kids('teamLevelsBody', 'TEXTAREA')[0].value = '49\n50';
+  api.closeModal();
+  ok('Set levels: closing the dialog keeps typed levels', api.state.box.map(e => e.level).join() === '49,50', api.state.box.map(e => e.level));
+  // a typo in one line keeps that level instead of wiping it
+  api.openTeamLevels();
+  kids('teamLevelsBody', 'TEXTAREA')[0].value = '40\n4647';
+  api.closeModal();
+  ok('Set levels: an out-of-range typo keeps the old level', api.state.box.map(e => e.level).join() === '40,50', api.state.box.map(e => e.level));
+  { const t = mkL(9, 1, 30); api.setLevel(t, 0); const a = t.level; api.setLevel(t, 'abc'); const b = t.level; api.setLevel(t, ''); const c = t.level; const j = mkL(9, 1, 4647); api.migrateEntry(j);
+    ok('setLevel: junk keeps the level, blank clears it, a stored bad level heals to none', a === 30 && b === 30 && c === null && j.level === null, [a, b, c, j.level]); }
+  // an untouched dialog changes nothing
+  api.state.box[0].level = 33; api.openTeamLevels(); api.state.box[0].level = 34; api.closeModal();
+  ok('Set levels: an untouched dialog writes nothing', api.state.box[0].level === 34, api.state.box[0].level);
+  // mass paste: a blank line skips one Pokemon without shifting the rest
+  api.state.chosenTeam = null;
+  api.state.box = [mkL(1, 1, 10), mkL(2, 4, 11), mkL(3, 7, 12)];
+  api.openMassEdit();
+  kids('massBody', 'TEXTAREA')[0].value = '20\n\n22\n';
+  kids('massBody', 'BUTTON').find(b => b.textContent === 'Apply').onclick();
+  ok('Mass paste: blank line skips without shifting', api.state.box.map(e => e.level).join() === '20,11,22', api.state.box.map(e => e.level));
+  api.openMassEdit();
+  kids('massBody', 'TEXTAREA')[0].value = '30\n31\n32';
+  api.closeModal();
+  ok('Mass paste: closing the dialog applies pasted levels', api.state.box.map(e => e.level).join() === '30,31,32', api.state.box.map(e => e.level));
   api.state.box = [];
 }
 console.log(fail ? fail + ' FAILURES' : 'ALL DEV CHECKS PASS');
