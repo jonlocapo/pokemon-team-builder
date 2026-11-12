@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchRunning, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -96,8 +96,9 @@ console.log('--- parallel plumbing ---');
     new Function('self', workerSrc)(sandbox);
     const proper = [1, 4, 7, 10, 13, 16, 19, 21, 23, 27, 29, 32, 35, 37];
     api.state.box = proper.map((sp, i) => ({ id: i + 1, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 8 + ((i * 3) % 20), nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }));
-    sandbox.onmessage({ data: { box: api.getState().box, settings: api.getState().settings, shard: 0, seed: 7, deadlineMs: 400 } });
+    sandbox.onmessage({ data: { box: api.getState().box, settings: api.getState().settings, run: 3, shard: 0, seed: 7, deadlineMs: 400 } });
     ok('worker shard returns legal teams', !!posted && posted.ok && posted.teams.length > 0 && posted.teams.every(t => t.team.length === 6), posted ? (posted.ok ? posted.teams.length : posted.error) : 'no reply');
+    ok('worker reply names the run it answers', !!posted && posted.run === 3, posted && posted.run);
   }
   ok('workers degrade gracefully in a plain environment', Array.isArray(api.ensureWorkers()));
   const ui = api.searchTeamsForUI();       // never blocks; schedules the async pipeline
@@ -471,7 +472,94 @@ console.log('--- level editors never drop or shift typed levels ---');
   ok('Mass paste: closing the dialog applies pasted levels', api.state.box.map(e => e.level).join() === '30,31,32', api.state.box.map(e => e.level));
   api.state.box = [];
 }
+console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav import ---');
+{
+  const kids = (id, tag) => api.doc.getElementById(id).children.flatMap(function walk(c) { return [c].concat((c.children || []).flatMap(walk)); }).filter(c => !tag || c.tagName === tag);
+  const mk = (id, sp, extra) => Object.assign({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 40, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }, extra || {});
+  // the field globals come back even when the work under another field throws
+  const before = JSON.stringify(api.getField());
+  try { api.withField('rain', 'electric', () => { throw new Error('boom'); }); } catch (e) {}
+  ok('withField restores the field after a throw', JSON.stringify(api.getField()) === before, api.getField());
+  // Mega Charizard Y brings Drought: its form ability counts as a box weather
+  api.state.box = [mk(1, 6, { ability: 'blaze', avail: [10035] }), mk(2, 3, { ability: 'H:chlorophyll' })];
+  let pr = api.computeProfiles();
+  const vy = pr.get(1).variants.find(v => v.form === 10035);
+  const vv = pr.get(2).variants[0];
+  ok('Mega Charizard Y (base Blaze) puts sun in the box', pr.fieldWeathers.includes('sun'), pr.fieldWeathers);
+  ok('the Mega Y variant has a sun context', !!(vy && vy.ctx && vy.ctx['sun|']));
+  ok('a Chlorophyll teammate is faster in that sun', !!(vv.ctx && vv.ctx['sun|'].st[5] > vv.ctx['|'].st[5]), vv.ctx ? [vv.ctx['sun|'].st[5], vv.ctx['|'].st[5]] : null);
+  api.state.box = [mk(1, 6, { ability: null, avail: [10035] })];
+  ok('ability None: Mega Charizard Y sets no sun', api.computeProfiles().fieldWeathers.length === 0, api.computeProfiles().fieldWeathers);
+  // the form rules live in normalizeForms (run by migrateEntry on every render)
+  const a = api.migrateEntry(mk(1, 6, { availBase: false }));
+  ok('base off with nothing ticked turns the base back on', a.availBase === true);
+  const b = api.migrateEntry(mk(1, 6, { avail: [10035, 10058] }));
+  ok('a tick from another species is dropped', b.avail.join() === '10035', b.avail);
+  const c = api.migrateEntry(mk(1, 479, { form: 10008, avail: [] }));
+  ok('the shown form is always one of the ticks', c.avail.join() === '10008' && c.form === 10008, [c.form, c.avail]);
+  const d = api.migrateEntry(mk(1, 79, { form: 10164, avail: [10164], availBase: false }));
+  ok('a regional form is left alone', d.form === 10164 && d.availBase === false && d.avail.join() === '10164', [d.form, d.availBase, d.avail]);
+  // tabs: state.box IS the active tab's box, no copy to sync
+  api.state.tabs = [{ id: 1, name: 'A', settings: api.mergeSettings({}), box: [] }, { id: 2, name: 'B', settings: api.mergeSettings({}), box: [] }];
+  api.setActiveTab(1);
+  api.state.box = [mk(1, 1)];
+  api.setActiveTab(2);
+  api.state.box.push(mk(5, 4));
+  api.setActiveTab(1);
+  ok('a wholesale box replacement lands in its tab without a save', api.state.tabs[0].box.length === 1 && api.state.box.length === 1 && api.state.tabs[1].box.length === 1, api.state.tabs.map(t => t.box.length));
+  api.state.chosenTeam = [{ id: 1, form: null }];
+  ok('the chosen team belongs to the active tab', api.state.tabs[0].chosenTeam.length === 1 && api.state.tabs[1].chosenTeam == null);
+  api.state.tabs = [api.state.tabs[0]]; api.setActiveTab(1);
+  // chosen team: a slot whose form is no longer ticked falls back to what the mon can be
+  api.state.box = [mk(1, 6, { avail: [10035] })];
+  api.state.chosenTeam = [{ id: 1, form: 10035 }];
+  const ct1 = api.chosenTeamResult().team[0].form;
+  api.state.box[0].avail = [];
+  const ct2 = api.chosenTeamResult().team[0].form;
+  ok('chosen team: an unticked mega falls back to the base', ct1 === 10035 && ct2 === null, [ct1, ct2]);
+  api.state.chosenTeam = null;
+  // dialogs: one is open at a time, and rebuilding one applies what was typed
+  api.state.box = [mk(1, 1, { level: 10 }), mk(2, 4, { level: 11 })];
+  api.openMassEdit();
+  ok('mass edit is the open dialog', api.openOverlay() === 'massOverlay' && api.doc.getElementById('massOverlay').style.display === 'flex' && api.doc.getElementById('editOverlay').style.display === 'none');
+  kids('massBody', 'TEXTAREA')[0].value = '41\n42';
+  kids('massBody', 'SPAN').find(x => x.className === 'chip' && x.textContent === '\u2014').onclick();   // row 1 shiny chip
+  ok('mass edit: a chip click keeps the typed paste', api.state.box.map(e => e.level).join() === '41,42' && api.state.box[0].shiny === true, [api.state.box.map(e => e.level), api.state.box[0].shiny]);
+  api.closeModal();
+  ok('closing leaves no dialog open', api.openOverlay() === null && api.doc.getElementById('massOverlay').style.display === 'none');
+  // sav import: a new import forgets the previous file and species.h
+  api.setSav('custom', [{ nat: 1 }], { identityMax: 0, map: new Map() });
+  api.openSavImport();
+  const ss = api.savState();
+  ok('a new import starts without the old file or species.h', ss.savBuf === null && ss.customTable === null && ss.savMons.length === 0, ss);
+  api.setSav('gen1', [{ nat: 25, level: 12, nature: null, srcKey: 'a' }], null);
+  api.renderSavPreview();
+  const chipTxt = kids('savBody', 'SPAN').filter(x => /chip/.test(x.className)).map(x => x.textContent);
+  ok('a Gen 1 save offers no Gen 3 decode modes', !chipTxt.some(t => /Gen 3|RHH|Soulgold|species\.h/.test(t)), chipTxt);
+  api.setSav('vanilla', [{ nat: 25, level: 12, nature: null, srcKey: 'a' }], null);
+  api.renderSavPreview();
+  const chipTxt2 = kids('savBody', 'SPAN').filter(x => /chip/.test(x.className)).map(x => x.textContent);
+  ok('species.h mode shows only once a table is loaded', chipTxt2.includes('Gen 3 vanilla') && !chipTxt2.includes('species.h'), chipTxt2);
+  api.closeModal();
+  api.state.box = [];
+}
 (async () => {
+  console.log('--- a worker reply from an older run is ignored ---');
+  {
+    const mk = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
+    api.state.box = [1, 4, 7, 10, 13, 16].map((sp, i) => mk(i + 1, sp));
+    const ls = new Set();
+    const fake = { addEventListener: (t, f) => ls.add(f), removeEventListener: (t, f) => ls.delete(f),
+      postMessage: msg => setTimeout(() => {
+        const stale = { ok: true, run: msg.run - 1, shard: msg.shard, teams: [{ team: [1, 2, 3, 4, 5, 6].map(i => [i, 0]), total: 1 }] };
+        const mine = { ok: true, run: msg.run, shard: msg.shard, teams: [] };
+        for (const f of [...ls]) f({ data: stale });
+        for (const f of [...ls]) f({ data: mine });
+      }, 0) };
+    const got = await api.askWorker(fake, { run: 7, shard: 0 }, 2000);
+    ok('askWorker takes only its own run\'s reply', Array.isArray(got) && got.length === 0, got && got.length);
+    api.state.box = [];
+  }
   console.log('--- a box edit during a running search still ends with fresh teams ---');
   {
     const sleep = ms => new Promise(r => setTimeout(r, ms));

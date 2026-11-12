@@ -397,7 +397,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   <section class="pane pane-add">
     <div class="pane-head">Add Pokémon</div>
     <div class="picker-search-wrap">
-      <input type="text" id="pickerSearch" placeholder="Search species…" oninput="openPickerList(); renderPicker()" onfocus="openPickerList()" onblur="closePickerListDeferred()" onkeydown="pickerKey(event)" autocomplete="off" spellcheck="false">
+      <input type="text" id="pickerSearch" placeholder="Search species…" oninput="renderPicker()" onkeydown="pickerKey(event)" autocomplete="off" spellcheck="false">
       <div class="picker-wrap" id="pickerWrap">
         <div class="picker-count" id="pickerCount"></div>
         <div class="picker-filters" id="pickerFilters"></div>
@@ -635,6 +635,13 @@ const WEATHER_BONUSES = {
 // Terrain package: Electric Surge / Hadron Engine set it, Quark Drive + Surge Surfer go
 // live while it is up (Hadron Engine also boosts its own SpA there).
 let ACTIVE_TERRAIN = null;
+// Run fn under another field and always put the previous field back, even if fn throws:
+// every stat/typing/ability read sees these two globals.
+function withField(weather, terrain, fn) {
+  const w0 = ACTIVE_WEATHER, t0 = ACTIVE_TERRAIN;
+  ACTIVE_WEATHER = weather; ACTIVE_TERRAIN = terrain;
+  try { return fn(); } finally { ACTIVE_WEATHER = w0; ACTIVE_TERRAIN = t0; }
+}
 const TERRAIN_SETTERS = { 'electric-surge': 'electric', 'hadron-engine': 'electric' };
 const TERRAIN_BONUSES = {
   electric: { 'quark-drive': { topStat: { mult: 1.5, speMult: 1.3 } },
@@ -743,9 +750,9 @@ function DEFAULT_SETTINGS() {
                alpha:1.1, tail:30, overFine:60, ladderExp:1.5, typeOverlap:10, weakStack:12, speciesDup:5, lineDup:4 },
   };
 }
-// Tabs: each holds its own settings AND box. `state.settings` / `state.box` are the
-// LIVE views of the active tab (all existing code keeps working); syncActiveTab()
-// copies them back before saving, so wholesale `state.box = ...` replacements are safe.
+// Tabs: each holds its own settings AND box. `state.settings` / `state.box` /
+// `state.chosenTeam` read and write the active tab itself, so there is one copy of the
+// truth and wholesale `state.box = ...` replacements land in the right tab.
 let uid = 1;
 // rnd() is the search's randomness; workers reseed it per shard so parallel searches
 // explore different pools instead of duplicating each other
@@ -756,23 +763,21 @@ function makeRng(seed) {
 }
 
 let state = {
-  tabs: [{ id: 1, name: 'Run 1', settings: DEFAULT_SETTINGS(), box: [] }],
+  tabs: [{ id: 1, name: 'Run 1', settings: DEFAULT_SETTINGS(), box: [], chosenTeam: null }],
   activeId: 1,
-  settings: null,
-  box: [],
-  chosenTeam: null,   // [{id, form}] — the team in use; bulk level edits target it
+  get settings() { return activeTab().settings; },
+  set settings(v) { activeTab().settings = v; },
+  get box() { return activeTab().box; },
+  set box(v) { activeTab().box = v; },
+  // [{id, form}] — the team in use; bulk level edits target it
+  get chosenTeam() { const c = activeTab().chosenTeam; return Array.isArray(c) ? c : null; },
+  set chosenTeam(v) { activeTab().chosenTeam = v; },
 };
+function activeTab() { return state.tabs.find(x => x.id === state.activeId) || state.tabs[0]; }
+// point activeId at a tab that exists (after a load or a delete)
 function linkTab() {
-  const t = state.tabs.find(x => x.id === state.activeId) || state.tabs[0];
-  if (!t) return;
-  state.activeId = t.id;
-  state.settings = t.settings;
-  state.box = t.box;
-  state.chosenTeam = Array.isArray(t.chosenTeam) ? t.chosenTeam : null;
-}
-function syncActiveTab() {
-  const t = state.tabs.find(x => x.id === state.activeId);
-  if (t) { t.settings = state.settings; t.box = state.box; t.chosenTeam = state.chosenTeam; }
+  const t = activeTab();
+  if (t) state.activeId = t.id;
 }
 function mergeSettings(saved) {
   const def = DEFAULT_SETTINGS();
@@ -832,6 +837,7 @@ function migrateEntry(e) {
     if (f && f.baseId && e.species !== f.baseId) { e.species = f.baseId; e.evoOverride = null; }
   }
   if (typeof e.species !== 'number') e.species = numIn(e.species, 0, 100000, 0);
+  normalizeForms(e);
   // only targets this mon can actually still become survive: a self-target or an
   // unreachable stale goal (a Galarian Slowking still pointing at Slowbro) would read
   // as a missing goal and keep the entry flagged as evolving forever
@@ -846,6 +852,21 @@ function migrateEntry(e) {
   e.ivs = null; e.evs = null;
   return e;
 }
+// The form-selection rules, in one place (every edit path ends in renderAll, which
+// heals the box through migrateEntry): ticks are real forms of this species, the shown
+// form is one of them (or a regional "caught-as" form), and the mon stays usable as
+// something: with nothing ticked the base is on.
+function normalizeForms(e) {
+  e.avail = [...new Set((Array.isArray(e.avail) ? e.avail : []).filter(fid => {
+    const f = FORM_BY_ID.get(fid);
+    return !!(f && f.baseId === e.species);
+  }))];
+  if (e.form != null && !FORM_BY_ID.get(e.form)) e.form = null;
+  const regional = e.form != null && isSeparateForm(FORM_BY_ID.get(e.form));
+  if (e.form != null && !regional && !e.avail.includes(e.form)) e.avail.push(e.form);
+  if (!regional && !e.avail.length) e.availBase = true;
+  return e;
+}
 // run every entry through migrateEntry and drop the unusable ones (unknown species)
 function normalizeBox(box) {
   const out = [];
@@ -858,7 +879,6 @@ function normalizeBox(box) {
   return out;
 }
 function save() {
-  syncActiveTab();
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ tabs: state.tabs, activeId: state.activeId })); } catch (e) {}
   const el = document.getElementById('persistMsg');
   if (el) el.textContent = 'saved ' + new Date().toLocaleTimeString();
@@ -1457,6 +1477,18 @@ function effMaxTerminal(profiles) {
   return f.maxTerminal != null ? f.maxTerminal : 2;
 }
 
+// The forms an entry can be scored as, BASE_FORM meaning its base. Regional
+// ("caught-as") forms have NO base variant: a Galarian Slowpoke must never be scored
+// with Kantonian stats/types. Otherwise base + every ticked form are separate
+// candidates (a team never holds two variants of the same individual).
+function variantFormsOf(e) {
+  if (e.form && isSeparateForm(FORM_BY_ID.get(e.form))) return [e.form];
+  const out = e.availBase !== false ? [BASE_FORM] : [];
+  for (const fid of (Array.isArray(e.avail) ? e.avail : (e.form ? [e.form] : []))) {
+    if (fid != null && FORM_BY_ID.get(fid) && !out.includes(fid)) out.push(fid);
+  }
+  return out.length ? out : [BASE_FORM];
+}
 // per-entry profile (depends on box + cap settings) — cached because a single search
 // walks it several times per render
 let profCache = { sig: null, profiles: null, weather: null, terrain: null };
@@ -1473,9 +1505,11 @@ function computeProfiles() {
   // every weather/terrain the box can provide, not just the first setter: a team only
   // gets a field from the setters IT contains, so Drizzle next to a sand stream must
   // still count as rain for rain teams.
+  // Every variant counts with the ability it really runs with (abilityKeyFor): a
+  // Mega Charizard Y brings Drought even though its base ability is Blaze.
   const boxWeathers = [], boxTerrains = [];
-  for (const e of box) {
-    const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')];
+  for (const e of box) for (const fid of variantFormsOf(e)) {
+    const ab = ABILITY_DEFS[abilityKeyFor(e, fid)];
     if (!ab) continue;
     if (ab.setsWeather && !boxWeathers.includes(ab.setsWeather)) boxWeathers.push(ab.setsWeather);
     if (ab.setsTerrain && !boxTerrains.includes(ab.setsTerrain)) boxTerrains.push(ab.setsTerrain);
@@ -1596,13 +1630,7 @@ function computeProfiles() {
   };
   // buildVariant reads ACTIVE_WEATHER/ACTIVE_TERRAIN through abilityDef/typesOf; this
   // renders a variant under a different field context (the team-conditional alternates).
-  const buildVariantCtx = (e, form, weather, terrain) => {
-    const w0 = ACTIVE_WEATHER, t0 = ACTIVE_TERRAIN;
-    ACTIVE_WEATHER = weather; ACTIVE_TERRAIN = terrain;
-    const v = buildVariant(e, form);
-    ACTIVE_WEATHER = w0; ACTIVE_TERRAIN = t0;
-    return v;
-  };
+  const buildVariantCtx = (e, form, weather, terrain) => withField(weather, terrain, () => buildVariant(e, form));
   for (const e of box) {
     const cap = levelStatusOf(e);
     const evoStatus = status.get(e.id);
@@ -1612,23 +1640,7 @@ function computeProfiles() {
     const canEvolve = evoChildrenOfEntry(e).length > 0;
     const evoFactor = evoStatus === 'designated' ? f.evoBoost * mf.f
       : evoStatus === 'terminal' ? ((e.shiny && canEvolve) ? 1 : f.terminal) : 1;
-    // Regional ("caught-as") forms have NO base variant: a Galarian Slowpoke is a
-    // Galarian Slowpoke — it must never be scored with Kantonian stats/types.
-    const regional = e.form && isSeparateForm(FORM_BY_ID.get(e.form));
-    // base + mega can both be usable: every ticked form AND the base are separate
-    // candidates, and a team can never hold two variants of the same individual.
-    const includeBase = regional || e.availBase !== false;
-    const variants = [];
-    if (regional) variants.push(buildVariant(e, e.form));
-    else if (includeBase) variants.push(buildVariant(e, BASE_FORM));
-    const avail = regional ? [] : (Array.isArray(e.avail) ? e.avail : (e.form ? [e.form] : []));
-    const seen = new Set([null]);
-    for (const fid of avail) {
-      if (fid == null || seen.has(fid) || !FORM_BY_ID.get(fid)) continue;
-      seen.add(fid);
-      variants.push(buildVariant(e, fid));
-    }
-    if (!variants.length) variants.push(buildVariant(e, BASE_FORM));
+    const variants = variantFormsOf(e).map(fid => buildVariant(e, fid));
     const shinyMult = e.shiny ? (f.shiny || 1.1) : 1;
     const alphaMult = e.alpha ? (f.alpha || 1.1) : 1; // compounds with shiny (1.1 × 1.1)
     const pot = finalEvoBst(e);
@@ -1655,11 +1667,8 @@ function computeProfiles() {
         const w = sp[0] || null, t = sp[1] || null;
         if (w === ACTIVE_WEATHER && t === ACTIVE_TERRAIN) { v.ctx[key] = v; continue; }
         const av = buildVariantCtx(e, vf, w, t);
-        const w0 = ACTIVE_WEATHER, t0 = ACTIVE_TERRAIN;
-        ACTIVE_WEATHER = w; ACTIVE_TERRAIN = t;
-        const ovAb2 = abilityDef(e, vf);
+        const ovAb2 = withField(w, t, () => abilityDef(e, vf));
         const ov = ovAb2 && ovAb2.overall ? ovAb2.overall : 1;
-        ACTIVE_WEATHER = w0; ACTIVE_TERRAIN = t0;
         av.potential = pot;
         av.methodCode = mf.code;
         av.monScore = ((av.baseScore + 2.5 * av.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * ov;
@@ -2773,7 +2782,7 @@ function sharedSlots(a, b) {
 // makes big boxes feel broken. The UI path caches the last result by a signature of the
 // box + settings, searches with a small budget when something changed, and quietly
 // upgrades to the full search once the user stops touching things.
-let searchSigCache = null, searchResultsCache = null, searchFullTimer = null;
+let searchSigCache = null, searchResultsCache = null;
 
 // ── one-shot "strongest" pick ──────────────────────────────────────────────
 // A secret switch at the bottom of the team list: one run with the team rules
@@ -2807,7 +2816,14 @@ function buildStrongest() {
   strongest = teams.length ? { sig, teams } : null;
   renderTeams();
 }
-let searchToken = 0, searchRunningSig = null, searchRunning = false;
+// The background search is one explicit state, changed only through setSearchPhase:
+//   idle      -> scheduled  (a render saw results older than the box/settings)
+//   scheduled -> running    (runSearchPipeline started; it searches the state as of now)
+//   running   -> idle       (results stored, or the run went stale and hands over)
+// searchToken identifies the newest run; an older run that wakes up after a newer one
+// started must not touch anything.
+let searchToken = 0, searchPhase = 'idle';
+function setSearchPhase(phase) { searchPhase = phase; }
 
 // ── worker pool ────────────────────────────────────────────────────────────
 // The pure computation core (data + scoring + search) is delimited in this script by
@@ -2825,10 +2841,10 @@ const WORKER_SHIM = [
   '    profCache = { sig: null, profiles: null, weather: null, terrain: null };',
   '    searchSigCache = null; searchResultsCache = null;',
   '    var teams = searchTeams({ fast: false, deadlineMs: msg.deadlineMs || 900, draftIndex: msg.shard });',
-  '    self.postMessage({ ok: true, shard: msg.shard, teams: teams.map(function (r) {',
+  '    self.postMessage({ ok: true, run: msg.run, shard: msg.shard, teams: teams.map(function (r) {',
   '      return { team: r.team.map(function (t) { return [t.e.id, t.form || 0]; }), total: r.score.total };',
   '    }) });',
-  '  } catch (err) { self.postMessage({ ok: false, error: String((err && err.message) || err) }); }',
+  '  } catch (err) { self.postMessage({ ok: false, run: ev.data && ev.data.run, shard: ev.data && ev.data.shard, error: String((err && err.message) || err) }); }',
   '};',
 ].join('\n');
 let searchWorkers = null;
@@ -2865,7 +2881,8 @@ function askWorker(w, msg, timeoutMs) {
     const finish = v => { if (!done) { done = true; try { w.removeEventListener('message', onMsg); } catch (e) {} resolve(v); } };
     const onMsg = ev => {
       const d = ev.data || {};
-      if (d.shard !== msg.shard) return;
+      // a reply that outlived its own run's timeout must not be read as this run's answer
+      if (d.run !== msg.run || d.shard !== msg.shard) return;
       if (!d.ok) return finish(null);
       try {
         const profiles = computeProfiles();
@@ -2918,20 +2935,20 @@ async function driveAsync(it, token) {
 // over to a fresh run: just stopping left the page on "searching..." until a refresh.
 function abandonSearch(token) {
   if (token !== searchToken) return;
-  searchRunning = false; searchRunningSig = null;
+  setSearchPhase('idle');
   renderTeams();          // re-render -> searchTeamsForUI starts a run for the current state
 }
 async function runSearchPipeline() {
   const token = ++searchToken;
   const sig = searchSignature();
-  searchRunning = true;
+  setSearchPhase('running');
   const fast = await driveAsync(searchTeamsGen({ fast: true, deadlineMs: 120 }), token);
   if (fast.cancelled || searchSignature() !== sig) return abandonSearch(token);
   searchSigCache = sig; searchResultsCache = fast.value || [];
   renderTeams();
   // full search: one sliced local run plus one shard per worker, all merged together
   const workers = ensureWorkers();
-  const jobs = workers.map((w, k) => askWorker(w, { box: state.box, settings: state.settings, shard: k, seed: ((Date.now() ^ (k * 2654435761)) >>> 0), deadlineMs: 900 }, 9000));
+  const jobs = workers.map((w, k) => askWorker(w, { box: state.box, settings: state.settings, run: token, shard: k, seed: ((Date.now() ^ (k * 2654435761)) >>> 0), deadlineMs: 900 }, 9000));
   const local = await driveAsync(searchTeamsGen({ fast: false, deadlineMs: 600 }), token);
   const remote = await Promise.all(jobs);
   if (token !== searchToken || searchSignature() !== sig) return abandonSearch(token);
@@ -2940,15 +2957,15 @@ async function runSearchPipeline() {
   for (const r of remote) if (r) sources.push(...r);
   const merged = mergeTeamSources(sources);
   searchSigCache = sig; searchResultsCache = merged.length ? merged : (fast.value || []);
-  searchRunning = false; searchRunningSig = null;
+  setSearchPhase('idle');
   renderTeams();
 }
 
 function searchTeamsForUI() {
   const sig = searchSignature();
   if (searchSigCache === sig && searchResultsCache) return searchResultsCache;
-  if (!searchRunning && searchRunningSig !== sig) {
-    searchRunningSig = sig;
+  if (searchPhase === 'idle') {
+    setSearchPhase('scheduled');
     setTimeout(runSearchPipeline, 0);
   }
   return searchResultsCache || [];      // never block a render on a search
@@ -3317,17 +3334,25 @@ function isVerticalMode() {
 // its own card and is the target of the bulk level editor; unchooosing clears it.
 function chosenTeamResult() {
   if (!Array.isArray(state.chosenTeam) || !state.chosenTeam.length) return null;
+  const profiles = computeProfiles();
+  // a slot whose form is no longer one the mon can be (unticked, or it evolved) falls
+  // back to what it can be now instead of showing a variant it no longer has
   const team = state.chosenTeam
-    .map(c => { const e = state.box.find(x => x.id === c.id); return e ? { e, form: c.form } : null; })
+    .map(c => {
+      const e = state.box.find(x => x.id === c.id);
+      if (!e) return null;
+      const vs = profiles.get(e.id).variants;
+      return { e, form: vs.some(v => v.form === c.form) ? c.form : vs[0].form };
+    })
     .filter(Boolean);
   if (!team.length) return null;
-  return { team, score: scoreTeam(team, computeProfiles()) };
+  return { team, score: scoreTeam(team, profiles) };
 }
 
 // typed-but-unapplied level edits; closing a dialog applies them instead of dropping them
 let modalFlush = [];
 function openTeamLevels() {
-  modalFlush = [];
+  flushModal();
   const chosen = chosenTeamResult();
   if (!chosen) return;
   const body = document.getElementById('teamLevelsBody');
@@ -3342,6 +3367,7 @@ function openTeamLevels() {
   const allTgt = el('button', 'sec', 'All to target (' + tgt + ')');
   allTgt.title = 'Set every member of the chosen team to the current target level';
   allTgt.onclick = () => {
+    flushModal();
     for (const t of chosen.team) setLevel(t.e, tgt);
     save(); renderAll();
     openTeamLevels();
@@ -3366,7 +3392,7 @@ function openTeamLevels() {
   done.onclick = closeModal;
   acts.appendChild(done);
   body.appendChild(acts);
-  document.getElementById('teamLevelsOverlay').style.display = 'flex';
+  showModal('teamLevelsOverlay');
 }
 
 function renderTeams() {
@@ -3385,7 +3411,7 @@ function renderTeams() {
   list.innerHTML = '';
   const chosen = chosenTeamResult();
   if (!results.length && !chosen) {
-    const pending = state.box.some(e => !e.excluded) && (searchRunning || searchRunningSig === searchSignature());
+    const pending = state.box.some(e => !e.excluded) && searchPhase !== 'idle';
     list.appendChild(el('div', 'empty', pending ? 'searching…' : 'Box is empty'));
     return;
   }
@@ -3576,9 +3602,7 @@ function evolveEntry(id) {
     if (e.ability && !avail.includes(e.ability)) e.ability = avail[0] || null;
     // drop form ticks that belonged to the old species (a Hisuian Sneasel must not
     // leave a Sneasel-Hisui variant on its Sneasler), keep the ones that still apply
-    e.avail = (Array.isArray(e.avail) ? e.avail : []).filter(fid => { const f = FORM_BY_ID.get(fid); return !!(f && f.baseId === e.species); });
-    if (e.form != null && !FORM_BY_ID.get(e.form)) e.form = null;
-    if (e.form == null && !e.avail.length) e.availBase = true;
+    normalizeForms(e);
     // the planned target list is consumed by evolving: clear it once the target is
     // reached (or nothing can be evolved into any more), else the entry stays flagged
     // as evolving forever
@@ -3589,8 +3613,7 @@ function evolveEntry(id) {
     }
     save(); renderAll();
     // evolving from the edit dialog keeps it open, re-rendered on the evolved mon
-    const ov = document.getElementById('editOverlay');
-    if (ov && ov.style.display === 'flex') openEdit(e.id);
+    if (openOverlay === 'editOverlay') openEdit(e.id);
     else closeModal();
   };
   if (kids.length === 1) choose(kids[0]);
@@ -3825,15 +3848,13 @@ function openEdit(id, branches) {
         else { ee.species = b.k; ee.form = null; }
         const avail = abilitiesOf(ee);
         if (ee.ability && !avail.includes(ee.ability)) ee.ability = avail[0] || null;
-        ee.avail = (Array.isArray(ee.avail) ? ee.avail : []).filter(fid => { const f = FORM_BY_ID.get(fid); return !!(f && f.baseId === ee.species); });
-        if (ee.form != null && !FORM_BY_ID.get(ee.form)) ee.form = null;
-        if (ee.form == null && !ee.avail.length) ee.availBase = true;
+        normalizeForms(ee);
         save(); renderAll(); openEdit(ee.id);
       };
       f.appendChild(btn);
     }
     body.appendChild(f);
-    document.getElementById('editOverlay').style.display = 'flex';
+    showModal('editOverlay');
     return;
   }
   entryEditorFields(body, e, () => { save(); renderAll(); if (!editClosing) openEdit(e.id); });
@@ -3893,9 +3914,10 @@ function openEdit(id, branches) {
   // the modal and replace this button, so the click never landed. Flag first, then close.
   done.onmousedown = () => { editClosing = true; };
   done.onclick = () => { editClosing = true; closeModal(); };
+  done.onmouseleave = () => { editClosing = false; };   // pressed, then dragged off: no close
   acts.appendChild(del); acts.appendChild(done);
   body.appendChild(acts);
-  document.getElementById('editOverlay').style.display = 'flex';
+  showModal('editOverlay');
 }
 function abilityNote(a) {
   const def = ABILITY_DEFS[(a || '').replace(/^H:/, '')];
@@ -3921,8 +3943,6 @@ function abilityNote(a) {
 // ══════════════════════════════════════════════════════════════════
 //  UI: picker
 // ══════════════════════════════════════════════════════════════════
-let pendingSpecies = null;   // species id selected in the add pane, waiting for options
-let pendingForm = null;       // form id chosen via the pending Form select
 let pickerFilters = { hideBox: false, evolvable: false };
 let pickerCursor = 0;         // keyboard cursor into the filtered rows
 let pickerVisible = [];       // row actions, in render order
@@ -3937,7 +3957,6 @@ function pickerKey(ev) {
   if (!ev || !ev.key) return;
   if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
     if (ev.preventDefault) ev.preventDefault();
-    if (!pickerOpen) { pickerOpen = true; syncPickerList(); }
     if (!pickerVisible.length) return;
     pickerCursor = Math.max(0, Math.min(pickerVisible.length - 1, pickerCursor + (ev.key === 'ArrowDown' ? 1 : -1)));
     renderPicker();
@@ -3947,11 +3966,10 @@ function pickerKey(ev) {
   } else if (ev.key === 'Escape') {
     const inp = document.getElementById('pickerSearch');
     if (inp) inp.value = '';
-    pickerOpen = false; syncPickerList();
+    renderPicker();
   }
 }
 function renderPicker() {
-  syncPickerList();
   const q = (document.getElementById('pickerSearch').value || '').toLowerCase();
   const list = document.getElementById('pickerList');
   const count = document.getElementById('pickerCount');
@@ -4011,17 +4029,15 @@ function renderPicker() {
     for (const t of sp.types) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
     row.appendChild(el('span', 'pk-status ' + (inBox ? 'in' : 'new'), inBox ? ('in box' + (inBoxN > 1 ? ' \u00d7' + inBoxN : ' \u2713')) : '\uff0b new'));
-    row.onmousedown = ev => { if (ev) ev.preventDefault(); clearTimeout(pickerBlurTimer); };
+    row.onmousedown = ev => { if (ev) ev.preventDefault(); };   // keep focus in the search box
     const action = () => {
       if (sp.sep) {
         // regional / caught-as forms are their OWN Pokémon: species = base id, form = region
-        pendingSpecies = sp.baseId; pendingForm = sp.id;
         pendingDraft.species = sp.baseId; pendingDraft.form = sp.id; pendingDraft.avail = [sp.id];
       } else {
-        pendingSpecies = sp.id; pendingForm = null;
         pendingDraft.species = sp.id; pendingDraft.form = null; pendingDraft.avail = [];
       }
-      pickerOpen = false; syncPickerList(); renderPicker();
+      renderPicker();
     };
     row.onclick = action;
     pickerVisible.push(action);
@@ -4163,39 +4179,26 @@ function renderPendingAdd() {
       ivs: e.ivs, evs: e.evs, evoOverride: e.evoOverride,
       avail: e.avail, availBase: e.availBase !== false,
     });
-    pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft(); pickerOpen = false; syncPickerList();
+    pendingDraft = freshDraft();
     const searchInp = document.getElementById('pickerSearch');
     if (searchInp) searchInp.value = '';
     renderPicker();
   };
   const clearBtn = el('button', 'sec', 'Reset');
-  clearBtn.onclick = () => { pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft(); renderPicker(); };
+  clearBtn.onclick = () => { pendingDraft = freshDraft(); renderPicker(); };
   acts.appendChild(addBtn); acts.appendChild(clearBtn);
   card.appendChild(acts);
   holder.appendChild(card);
 }
+// the add pane's draft: the one record of what is picked and set up there, not yet added
 function freshDraft() {
-  const p = pendingSpecies || (pendingForm ? FORM_BY_ID.get(pendingForm).baseId : 0);
   return {
-    id: -1, species: p, form: pendingForm || null, avail: pendingForm ? [pendingForm] : [],
+    id: -1, species: 0, form: null, avail: [],
     level: null, nature: null, ability: null, shiny: false, alpha: false,
     availBase: true, statsOverride: null, ivs: null, evs: null, evoOverride: null,
   };
 }
 let pendingDraft = freshDraft();
-let pickerOpen = false;
-function togglePickerList() { pickerOpen = !pickerOpen; syncPickerList(); }
-function openPickerList() { clearTimeout(pickerBlurTimer); pickerOpen = true; syncPickerList(); }
-let pickerBlurTimer = null;
-function closePickerListDeferred() {
-  clearTimeout(pickerBlurTimer);
-  pickerBlurTimer = setTimeout(() => { pickerOpen = false; syncPickerList(); }, 150);
-}
-function syncPickerList() {
-  // L5: the results column is permanent — it fills the pane's left side
-  const wrap = document.getElementById('pickerWrap');
-  if (wrap) wrap.style.display = '';
-}
 
 
 // ══════════════════════════════════════════════════════════════════
@@ -4203,7 +4206,7 @@ function syncPickerList() {
 // ══════════════════════════════════════════════════════════════════
 function openMassEdit() {
   closeMenu();
-  modalFlush = [];
+  flushModal();
   const body = document.getElementById('massBody');
   body.innerHTML = '';
   const M = [
@@ -4297,22 +4300,33 @@ function openMassEdit() {
   done.onclick = closeModal;
   acts.appendChild(done);
   body.appendChild(acts);
-  document.getElementById('massOverlay').style.display = 'flex';
+  showModal('massOverlay');
 }
 function toggleMenu() {
   const m = document.getElementById('menuPop');
   m.style.display = m.style.display === 'none' ? '' : 'none';
 }
 function closeMenu() { document.getElementById('menuPop').style.display = 'none'; }
-function openSettings() { document.getElementById('settingsOverlay').style.display = 'flex'; closeMenu(); }
-function openAbout() { document.getElementById('aboutOverlay').style.display = 'flex'; closeMenu(); }
-function closeModal() {
+function openSettings() { showModal('settingsOverlay'); closeMenu(); }
+function openAbout() { showModal('aboutOverlay'); closeMenu(); }
+// One dialog at most is open, and openOverlay names it (null: none).
+const OVERLAYS = ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay', 'teamLevelsOverlay', 'aboutOverlay'];
+let openOverlay = null;
+function showModal(id) {
+  for (const x of OVERLAYS) {
+    const elX = document.getElementById(x);
+    if (elX) elX.style.display = x === id ? 'flex' : 'none';
+  }
+  openOverlay = id;
+}
+// Closing or rebuilding a dialog applies what was typed in it instead of dropping it.
+function flushModal() {
   const flush = modalFlush; modalFlush = [];
   for (const fn of flush) fn();
-  for (const id of ['editOverlay', 'pickerOverlay', 'savOverlay', 'settingsOverlay', 'massOverlay', 'teamLevelsOverlay', 'aboutOverlay']) {
-    const elX = document.getElementById(id);
-    if (elX) elX.style.display = 'none';
-  }
+}
+function closeModal() {
+  flushModal();
+  showModal(null);
 }
 // ── tabs ─────────────────────────────────────────────────────────
 function renderTabs() {
@@ -4345,12 +4359,10 @@ function renderTabs() {
 function switchTab(id) {
   const t = state.tabs.find(x => x.id === id);
   if (!t || id === state.activeId) return;
-  syncActiveTab();
   state.activeId = id;
   linkTab();
   uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
-  pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft();
-  pickerOpen = false;
+  pendingDraft = freshDraft();
   save(); renderAll(); renderPicker();
 }
 function newTab() {
@@ -4373,18 +4385,16 @@ function deleteTab(id) {
   const t = state.tabs.find(x => x.id === id);
   if (!t) return;
   if (!confirm('Delete tab "' + t.name + '"? Its box and settings are removed.')) return;
-  syncActiveTab();
   state.tabs = state.tabs.filter(x => x.id !== id);
   if (state.activeId === id) {
     state.activeId = state.tabs[0].id;
     linkTab();
     uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
-    pendingSpecies = null; pendingForm = null; pendingDraft = freshDraft();
+    pendingDraft = freshDraft();
   }
   save(); renderAll(); renderPicker();
 }
 function exportState() {
-  syncActiveTab();
   const blob = new Blob([JSON.stringify({ app: 'pkmn-team-builder', v: 2, tabs: state.tabs, activeId: state.activeId })], { type: 'application/json' });
   const a = document.createElement('a');
   const d = new Date().toISOString().slice(0, 10);
@@ -4408,7 +4418,6 @@ function importState(ev) {
         incoming = [{ name: 'Imported', settings: data.state.settings, box: data.state.box }];
       }
       if (!incoming.length) { alert('Not a valid team-builder JSON.'); return; }
-      syncActiveTab();
       let firstId = 0;
       for (const t of incoming) {
         const id = state.tabs.reduce((m, x) => Math.max(m, x.id), 0) + 1;
@@ -4438,12 +4447,12 @@ function healActiveBox() {
   if (!Array.isArray(state.box)) return;
   let changed = false;
   for (const e of state.box) {
-    const fp = x => [x && x.species, x && x.form, Array.isArray(x && x.avail) ? x.avail.join(',') : '', Array.isArray(x && x.evoOverride) ? x.evoOverride.join(',') : '', x && x.level].join('|');
+    const fp = x => [x && x.species, x && x.form, Array.isArray(x && x.avail) ? x.avail.join(',') : '', x && x.availBase, Array.isArray(x && x.evoOverride) ? x.evoOverride.join(',') : '', x && x.level].join('|');
     const before = fp(e);
     migrateEntry(e);
     if (fp(e) !== before) changed = true;
   }
-  if (changed) { syncActiveTab(); save(); }
+  if (changed) save();
 }
 
 function renderAll() {
@@ -4901,6 +4910,8 @@ let savFormat = '';
 let savMode = '';
 let savBuf = null;
 function openSavImport() {
+  // a new import starts clean: no file, and no species.h left over from another hack
+  savBuf = null; savMons = []; savFormat = ''; savMode = ''; customTable = null;
   const body = document.getElementById('savBody');
   body.innerHTML = '';
   const drop = el('div', 'sav-drop', 'Click to choose your .sav / .srm file (mGBA save)');
@@ -4950,7 +4961,7 @@ function openSavImport() {
   };
   hRow.appendChild(hLabel);
   body.appendChild(hRow);
-  document.getElementById('savOverlay').style.display = 'flex';
+  showModal('savOverlay');
 }
 
 function decodeAllMons(buf, mode) {
@@ -5021,17 +5032,21 @@ function renderSavPreview() {
     if (!byKey.has(key)) byKey.set(key, m);
   }
   const uniq = [...byKey.values()];
-  // mode selector
-  const modeRow = el('div', 'btn-row');
-  modeRow.style.marginBottom = '8px';
-  modeRow.appendChild(el('span', 'hint', 'Decode mode: '));
-  const modes = [['vanilla', 'Gen 3 vanilla'], ['expansion', 'RHH expansion'], ['soulgold', 'Soulgold/HnS'], ['custom', 'species.h']];
-  for (const [k, label] of modes) {
-    const c = el('span', 'chip' + (savMode === k ? ' on' : ''), label);
-    c.onclick = () => switchSavMode(k);
-    modeRow.appendChild(c);
+  // mode selector: Gen 3 decoders only (a Gen 1 save has one layout), and species.h
+  // only once a table is loaded (without one it would silently decode as vanilla)
+  if (savMode !== 'gen1') {
+    const modeRow = el('div', 'btn-row');
+    modeRow.style.marginBottom = '8px';
+    modeRow.appendChild(el('span', 'hint', 'Decode mode: '));
+    const modes = [['vanilla', 'Gen 3 vanilla'], ['expansion', 'RHH expansion'], ['soulgold', 'Soulgold/HnS']];
+    if (customTable) modes.push(['custom', 'species.h']);
+    for (const [k, label] of modes) {
+      const c = el('span', 'chip' + (savMode === k ? ' on' : ''), label);
+      c.onclick = () => switchSavMode(k);
+      modeRow.appendChild(c);
+    }
+    body.appendChild(modeRow);
   }
-  body.appendChild(modeRow);
   body.appendChild(el('div', null, 'Found ' + uniq.length + ' unique Pokémon (' + savMons.length + ' records, ' + savFormat + ').'));
   body.appendChild(el('div', 'hint', 'Levels, natures & abilities from the save; unknown species marked ?.'));
   const tbl = el('table', 'import-result');
@@ -5166,7 +5181,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v108'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v109'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
