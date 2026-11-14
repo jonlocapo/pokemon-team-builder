@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -542,6 +542,31 @@ console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav i
   ok('species.h mode shows only once a table is loaded', chipTxt2.includes('Gen 3 vanilla') && !chipTxt2.includes('species.h'), chipTxt2);
   api.closeModal();
   api.state.box = [];
+}
+console.log('--- typing eras: pre-Gen 6 (no Fairy) and Gen 1 ---');
+{
+  const mk = (id, sp, extra) => Object.assign({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }, extra || {});
+  const T = (sp, form) => api.typesOf(mk(1, sp, { form: form || null })).join('/');
+  const I = api.typeIdx;
+  const s0 = api.searchSignature();
+  const cur = [T(35), T(183), T(176), T(122), T(282), T(303), T(81)];
+  ok('current typings unchanged', cur.join() === 'fairy,water/fairy,fairy/flying,psychic/fairy,psychic/fairy,steel/fairy,electric/steel', cur);
+  api.state.settings.typeEra = 'gen2-5';
+  ok('the era is part of the search signature', api.searchSignature() !== s0);
+  const old = [T(35), T(39), T(183), T(176), T(122), T(282), T(303), T(209), T(81)];
+  ok('pre-Gen 6: Fairy becomes Normal as a primary, is dropped as a secondary', old.join() === 'normal,normal,water,normal/flying,psychic,psychic,steel,normal,electric/steel', old);
+  const steelix = api.defMults(mk(1, 208));
+  ok('pre-Gen 6: Steel resists Ghost and Dark', steelix[I('ghost')] === 0.5 && steelix[I('dark')] === 0.5, [steelix[I('ghost')], steelix[I('dark')]]);
+  const dratini = api.defMults(mk(1, 147));
+  ok('pre-Gen 6: Dragon takes nothing extra from Fairy', dratini[I('fairy')] === 1 && dratini[I('dragon')] === 2, dratini[I('fairy')]);
+  api.state.settings.typeEra = 'gen1';
+  ok('Gen 1: Magnemite and Magneton are pure Electric, Magnezone keeps Steel', T(81) === 'electric' && T(82) === 'electric' && T(462) === 'electric/steel', [T(81), T(82), T(462)]);
+  const abra = api.defMults(mk(1, 63));
+  ok('Gen 1: no Dark type, so Psychic has no Dark weakness', abra[I('dark')] === 1, abra[I('dark')]);
+  const loaded = api.mergeSettings({ typeEra: 'bogus' });
+  ok('an unknown era loads as current', loaded.typeEra === 'current');
+  api.state.settings.typeEra = 'current';
+  ok('back to current restores Fairy', T(35) === 'fairy' && api.defMults(mk(1, 147))[I('fairy')] === 2);
 }
 (async () => {
   console.log('--- a worker reply from an older run is ignored ---');

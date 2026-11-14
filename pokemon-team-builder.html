@@ -365,6 +365,13 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
         </div>
       </div>
       <div class="set-block">
+        <h3>Typings</h3>
+        <div class="btn-row" style="margin-bottom:6px">
+          <select id="typeEra"></select>
+          <span class="hint">Older games type some Pokémon differently. Before Gen 6 there is no Fairy type (Clefairy, Snubbull and Togepi are Normal; Marill, Gardevoir, Mawile and Mr. Mime lose Fairy) and Steel resists Ghost and Dark. Gen 1 also has no Dark or Steel: Magnemite and Magneton are pure Electric.</span>
+        </div>
+      </div>
+      <div class="set-block">
         <h3>Team scoring weights <span class="hint">(focus a slider: ← / → or − / +; PageUp/PageDown ×5)</span></h3>
         <div id="weightRows"></div>
         <details class="adv">
@@ -513,6 +520,33 @@ const TYPE_CHART = {
   fairy:{fire:.5,fighting:2,poison:.5,dragon:2,dark:2,steel:.5},
 };
 const ALL_TYPES = Object.keys(TYPE_CHART);
+// Typing era (per tab, Settings > Typings): older games type some Pokémon differently.
+//   'gen2-5': no Fairy type yet (it came in Gen 6) and Steel still resists Ghost and Dark
+//   'gen1':   all of that, and no Dark or Steel either: Magnemite/Magneton are pure Electric
+const TYPE_ERAS = { current: 'Gen 6+ (current)', 'gen2-5': 'Gen 2–5 (no Fairy)', gen1: 'Gen 1' };
+function typeEra() { const s = state.settings; return s && TYPE_ERAS[s.typeEra] ? s.typeEra : 'current'; }
+// a type the era has: a missing type neither attacks nor defends
+function typeExists(t) {
+  const era = typeEra();
+  if (era === 'current') return true;
+  if (t === 'fairy') return false;
+  return era !== 'gen1' || (t !== 'dark' && t !== 'steel');
+}
+// the types a dex id (species or form) has in the era. A primary Fairy was Normal
+// (Clefairy, Togetic -> Normal/Flying), a secondary Fairy was dropped (Marill, Mr. Mime).
+function eraTypes(id, types) {
+  const era = typeEra();
+  if (era === 'current') return types;
+  if (era === 'gen1' && (id === 81 || id === 82)) return ['electric'];
+  if (!types.includes('fairy')) return types;
+  const out = types[0] === 'fairy' ? ['normal'].concat(types.slice(1)) : types.filter(t => t !== 'fairy');
+  return [...new Set(out)];
+}
+function chartMult(atk, def) {
+  if ((atk === 'ghost' || atk === 'dark') && def === 'steel' && typeEra() !== 'current') return 0.5;
+  const x = TYPE_CHART[atk][def];
+  return x === undefined ? 1 : x;
+}
 const STAT_NAMES = ['hp','atk','def','spa','spd','spe'];
 const STAT_IDX = { hp:0, atk:1, def:2, spa:3, spd:4, spe:5 };
 const TYPE_COLORS = { normal:'#9fa19f', fire:'#e62829', water:'#2980ef', electric:'#fac000', grass:'#3fa129',
@@ -741,7 +775,7 @@ function floatIn(v, lo, hi, def) {
 }
 function DEFAULT_SETTINGS() {
   return {
-    levelTarget: 25, levelStep: 5,
+    levelTarget: 25, levelStep: 5, typeEra: 'current',
 
     weights: { stats:100, statBalance:40, typing:60, typeBalance:45, offense:55, capEvo:30 },
     teamCollapsed: true,
@@ -787,6 +821,7 @@ function mergeSettings(saved) {
   if (JSON.stringify(out.factors.termDup) === JSON.stringify([12, 22, 34, 48])) out.factors.termDup = [17, 32, 49, 70];
   // numeric/settings hygiene against hand-edited or foreign JSON
   out.levelTarget = numIn(out.levelTarget, 1, 100, def.levelTarget);
+  if (!TYPE_ERAS[out.typeEra]) out.typeEra = def.typeEra;
   out.levelStep = numIn(out.levelStep, 1, 50, def.levelStep);
   out.teamCollapsed = out.teamCollapsed !== false;
   for (const k of ['cap', 'capStep', 'capLadder', 'capHistory', 'mode']) delete out[k];
@@ -927,7 +962,7 @@ function formsFromArg(entry, form) {
 const FORECAST_TYPES = { sun: 'fire', rain: 'water', snow: 'ice' };
 function typesOf(entry, form) {
   const f = formsFromArg(entry, form);
-  const base = f ? f.types : speciesOf(entry).types;
+  const base = f ? eraTypes(f.id, f.types) : eraTypes(entry.species, speciesOf(entry).types);
   const ab = ((entry && entry.ability) || '').replace(/^H:/, '');
   if (ab === 'forecast' && ACTIVE_WEATHER && FORECAST_TYPES[ACTIVE_WEATHER]) return [FORECAST_TYPES[ACTIVE_WEATHER]];
   return base;
@@ -1316,8 +1351,9 @@ function defMults(entry, form) {
   const out = new Array(18);
   for (let i = 0; i < 18; i++) {
     const t = ALL_TYPES[i];
+    if (!typeExists(t)) { out[i] = 1; continue; }
     let m = 1;
-    for (const ty of types) { const x = TYPE_CHART[t][ty]; if (x !== undefined) m *= x; }
+    for (const ty of types) m *= chartMult(t, ty);
     if (ab && ab.chart && ab.chart[t] !== undefined) m *= ab.chart[t];
     // weather chart, everyone: rain weakens Fire 0.5x and strengthens Water 1.5x, sun the
     // reverse (symmetric — the opposing side sees the same multipliers)
@@ -1336,9 +1372,11 @@ function offBest(entry, form) {
   const out = new Array(18);
   for (let i = 0; i < 18; i++) {
     const t = ALL_TYPES[i];
+    if (!typeExists(t)) { out[i] = 1; continue; }
     let best = 0;
     for (const st of stab) {
-      let m = 1; const x = TYPE_CHART[st][t]; if (x !== undefined) m = x;
+      if (!typeExists(st)) continue;
+      let m = chartMult(st, t);
       if (m === 0 && ab && ab.coverage && ab.coverage[st] && ab.coverage[st].includes(t)) m = 1;
       if (m > best) best = m;
     }
@@ -2913,7 +2951,7 @@ function mergeTeamSources(sources) {
 }
 function searchSignature() {
   const f = state.settings.factors;
-  return JSON.stringify([state.box, f, state.settings.levelTarget, state.settings.weights]);
+  return JSON.stringify([state.box, f, state.settings.levelTarget, state.settings.weights, typeEra()]);
 }
 // Drive a search generator in ~12ms slices, yielding to the browser between them so the
 // page stays interactive; cancelled the moment the state changes.
@@ -3067,6 +3105,13 @@ function renderSettings() {
   const lvlInpS = document.getElementById('levelTarget');
   lvlInpS.onchange = () => setLevelTarget(lvlInpS.value);
   lvlInpS.onkeydown = ev => { if (ev.key === 'Enter') { lvlInpS.onchange(); lvlInpS.blur && lvlInpS.blur(); } };
+  const eraSel = document.getElementById('typeEra');
+  eraSel.innerHTML = '';
+  for (const [k, label] of Object.entries(TYPE_ERAS)) {
+    const opt = document.createElement('option'); opt.value = k; opt.textContent = label; eraSel.appendChild(opt);
+  }
+  eraSel.value = typeEra();
+  eraSel.onchange = () => { s.typeEra = eraSel.value; save(); renderAll(); };
   const wr = document.getElementById('weightRows');
   wr.innerHTML = '';
   const wlabels = { stats:'Base stats', statBalance:'Stat balance', typing:'Typing quality', typeBalance:'Typing balance', offense:'Offensive coverage', capEvo:'Level fit & team rules' };
@@ -3143,7 +3188,7 @@ function renderBox() {
   let list = state.box.filter(e => {
     const sp = speciesOf(e);
     const name = dispName(e).toLowerCase();
-    const match = !q || name.includes(q) || sp.types.some(t => t.includes(q)) || String(sp.id).includes(q);
+    const match = !q || name.includes(q) || typesOf(e).some(t => t.includes(q)) || String(sp.id).includes(q);
     if (!match) return false;
     const p = profiles.get(e.id);
     if (boxFilter === 'atcap') return p.atCap;
@@ -3528,6 +3573,7 @@ function renderTeamCard(r, rank, isChosen, isStrongest) {
     else if (m > 1) weak[i]++;
   }
   for (let i = 0; i < 18; i++) {
+    if (!typeExists(ALL_TYPES[i])) continue;   // no Fairy column before Gen 6
     const cell = el('div', 'comp-cell');
     if (imm[i] > 0) cell.classList.add('im');
     else if (res[i] > 0) cell.classList.add('re');
@@ -4006,7 +4052,7 @@ function renderPicker() {
       if (name.startsWith(q)) rank = 0;
       else if (name.includes(q)) rank = 1;
       else if (String(sp.baseId).includes(q)) rank = 2;
-      else if (sp.types.some(t => t.includes(q))) rank = 3;
+      else if (eraTypes(sp.id, sp.types).some(t => t.includes(q))) rank = 3;
       else continue;
     }
     matched.push({ sp, rank, dex: sp.baseId });
@@ -4026,7 +4072,7 @@ function renderPicker() {
     row.appendChild(el('span', 'pd', '#' + String(sp.baseId).padStart(3, '0')));
     row.appendChild(el('span', 'pn', sp.name));
     const tb = el('span', 'pf');
-    for (const t of sp.types) tb.appendChild(typeBadge(t));
+    for (const t of eraTypes(sp.id, sp.types)) tb.appendChild(typeBadge(t));
     row.appendChild(tb);
     row.appendChild(el('span', 'pk-status ' + (inBox ? 'in' : 'new'), inBox ? ('in box' + (inBoxN > 1 ? ' \u00d7' + inBoxN : ' \u2713')) : '\uff0b new'));
     row.onmousedown = ev => { if (ev) ev.preventDefault(); };   // keep focus in the search box
@@ -5181,7 +5227,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v109'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v110'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
