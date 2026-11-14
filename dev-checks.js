@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -185,6 +185,20 @@ console.log('--- gender forms (Basculegion-F / Meowstic-F / Indeedee-F / Oinkolo
   ok('resolver maps Basculegion-F', res.resolve(1234) === 902 && res.formOf(1234) === 10248, [res.resolve(1234), res.formOf(1234)]);
   ok('resolver maps Meowstic-F / Indeedee-F / Oinkologne-F', res.formOf(1155) === 10025 && res.formOf(1225) === 10186 && res.formOf(1300) === 10254, [res.formOf(1155), res.formOf(1225), res.formOf(1300)]);
   ok('Meowstic megas are labelled by gender', forms(678).some(f => f.label === 'Meowstic (Mega M)') && forms(678).some(f => f.label === 'Meowstic (Mega F)'), forms(678).map(f => f.label));
+}
+
+console.log('--- Wormadam cloaks ---');
+{
+  const sandy = api.FORM_BY_ID.get(10004), trash = api.FORM_BY_ID.get(10005);
+  ok('Sandy and Trash Cloak exist with their own types', !!sandy && !!trash && sandy.types.join() === 'bug,ground' && trash.types.join() === 'bug,steel', [sandy, trash]);
+  ok('Sandy and Trash Cloak have their own stats', sandy.stats.join() === '60,79,105,59,85,36' && trash.stats.join() === '60,69,95,69,95,36');
+  ok('cloaks are separate Pokémon (not tickable on a Plant Cloak)', api.isSeparateForm(sandy) && api.isSeparateForm(trash) && !api.tickableFormsOf(413).length);
+  const c = api.evoChildrenOf(412, '');
+  ok('Burmy evolves into all three Wormadams and Mothim', [413, 10004, 10005, 414].every(k => c.includes(k)) && c.length === 4, c);
+  ok('a cloak Wormadam does not evolve', !api.evoChildrenOf(10004, '').length && !api.evoChildrenOf(10005, '').length);
+  const res = api.speciesResolver('expansion');
+  ok('resolver maps the expansion cloaks', res.resolve(1059) === 413 && res.formOf(1059) === 10004 && res.resolve(1060) === 413 && res.formOf(1060) === 10005, [res.formOf(1059), res.formOf(1060)]);
+  ok('a Trash Cloak entry types as Bug/Steel', api.typesOf({ species: 413, form: 10005 }).join() === 'bug,steel', api.typesOf({ species: 413, form: 10005 }));
 }
 
 console.log('--- secret strongest switch ---');

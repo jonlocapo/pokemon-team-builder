@@ -120,6 +120,8 @@ const CURATED_FORM_NAMES = new Set([
   'silvally-steel', 'silvally-water',
   // partner forms (LGPE starters: own stats, can never evolve)
   'pikachu-starter', 'eevee-starter',
+  // Wormadam cloaks (fixed at evolution: the Plant Cloak is the base species)
+  'wormadam-sandy', 'wormadam-trash',
 ]);
 
 // cosmetic-only mega duplicates: one real mega per species (the pattern/colour is looks only)
@@ -135,6 +137,7 @@ function formKindOf(name) {
   if (name.endsWith('-paldea')) return 'paldea';
   if (name.startsWith('rotom-')) return 'appliance';
   if (name === 'pikachu-starter' || name === 'eevee-starter') return 'starter';
+  if (name.startsWith('wormadam-')) return 'cloak';
   const item = ['deoxys-attack', 'deoxys-defense', 'deoxys-speed', 'giratina-origin', 'shaymin-sky',
     'kyurem-black', 'kyurem-white', 'necrozma-dawn', 'necrozma-dusk-wings', 'necrozma-ultra', 'hoopa-unbound'];
   if (item.includes(name)) return 'item';
@@ -160,6 +163,7 @@ const FORM_LABEL = {
   'silvally-ground': 'Ground', 'silvally-ice': 'Ice', 'silvally-poison': 'Poison', 'silvally-psychic': 'Psychic',
   'silvally-rock': 'Rock', 'silvally-steel': 'Steel', 'silvally-water': 'Water',
   'pikachu-starter': 'Partner', 'eevee-starter': 'Partner',
+  'wormadam-sandy': 'Sandy Cloak', 'wormadam-trash': 'Trash Cloak',
 };
 
 function formVariant(name) {
@@ -427,7 +431,7 @@ async function main() {
     formGroups: {
       mega: 'Mega Evolutions', alola: 'Alolan forms', galar: 'Galarian forms', hisui: 'Hisuian forms',
       paldea: 'Paldean forms', appliance: 'Rotom appliances', item: 'Item/location forms',
-      misc: 'Misc forms', starter: 'Partner forms',
+      misc: 'Misc forms', starter: 'Partner forms', cloak: 'Wormadam cloaks',
     },
     growth: { rateById: Object.fromEntries(growthRateById), curves: growthCurves },
     expansion: expansionTable,
