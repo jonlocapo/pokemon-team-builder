@@ -203,7 +203,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .chip.mega-chip .mega-ico { height: 13px; vertical-align: -2px; }
 .team-slots .mega-ico { height: 13px; vertical-align: -2px; }
 .tag.excl { background: rgba(87,80,63,.1); color: var(--muted); border-color: var(--ink2); }
-.mon-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mon-actions { display: flex; gap: 4px; margin-top: 6px; }
 .mon-actions button { flex: 1; }
 .mon-del { position: absolute; top: 5px; right: 7px; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0; }
 .mon-del:hover { color: var(--bad); }
@@ -368,7 +368,7 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
         <h3>Type chart</h3>
         <div class="btn-row" style="margin-bottom:6px">
           <select id="typeChart"></select>
-          <span class="hint">Type effectiveness of the game you play. Gen 2–5: no Fairy type, and Steel resists Ghost and Dark. Gen 1: no Dark or Steel either; Ghost does nothing to Psychic, Bug and Poison are super effective on each other, Ice hits Fire neutrally. Pokémon whose own typing changed (Magnemite in Gen 1, the Fairy retypes) have a typing button on their box card.</span>
+          <span class="hint">Type effectiveness of the game you play. Gen 2–5: no Fairy type, and Steel resists Ghost and Dark. Gen 1: no Dark or Steel either; Ghost does nothing to Psychic, Bug and Poison are super effective on each other, Ice hits Fire neutrally. Pokémon whose own typing changed (Magnemite in Gen 1, the Fairy retypes) have a Typing choice in their Edit dialog.</span>
         </div>
       </div>
       <div class="set-block">
@@ -3366,15 +3366,6 @@ function renderMonCard(e, p) {
   capBtn.title = atTgt ? 'Already at the level target — click to re-set' : 'Set this Pokémon to the level target (' + tgt + ')';
   capBtn.onclick = () => { setLevel(e, tgt); save(); renderAll(); };
   acts.appendChild(editBtn); acts.appendChild(capBtn);
-  const old = OLD_TYPES[e.species];
-  if (old) {
-    const pretty = ts => ts.map(t => t[0].toUpperCase() + t.slice(1)).join('/');
-    const oldBtn = el('button', 'sec sm', old.gen + ' typing' + (e.oldTyping ? ' \u2713' : ''));
-    oldBtn.title = (e.oldTyping ? 'Using the ' : 'Use the ') + old.gen + ' typing: ' + pretty(old.types)
-      + ' (now ' + pretty(speciesOf(e).types) + ')' + (e.oldTyping ? ', click to switch back' : '');
-    oldBtn.onclick = () => { e.oldTyping = !e.oldTyping; save(); renderAll(); };
-    acts.appendChild(oldBtn);
-  }
   if (kids.length) { // the Evolve button vanishes once there is nothing left to evolve into
     const evoBtn = el('button', 'sec sm', 'Evolve');
     evoBtn.title = 'Evolve to ' + kids.map(k => {
@@ -3923,6 +3914,21 @@ function openEdit(id, branches) {
     return;
   }
   entryEditorFields(body, e, () => { save(); renderAll(); if (!editClosing) openEdit(e.id); });
+  // Pokémon whose typing changed over the games: pick the one your game uses
+  const old = OLD_TYPES[e.species];
+  if (old) {
+    const pretty = ts => ts.map(t => t[0].toUpperCase() + t.slice(1)).join('/');
+    const tf = el('div', 'field');
+    tf.appendChild(el('label', null, 'Typing'));
+    const row = el('div', 'chip-row');
+    for (const [on, label] of [[false, 'Current (' + pretty(speciesOf(e).types) + ')'], [true, old.gen + ' (' + pretty(old.types) + ')']]) {
+      const c = el('span', 'chip' + (!!e.oldTyping === on ? ' on' : ''), label);
+      c.onclick = () => { e.oldTyping = on; save(); renderAll(); openEdit(e.id); };
+      row.appendChild(c);
+    }
+    tf.appendChild(row);
+    body.appendChild(tf);
+  }
   const exf = el('div', 'field');
   exf.appendChild(el('label', null, 'Team selection'));
   const exBtn = el('button', e.excluded ? 'danger' : 'sec', e.excluded ? '⛔ Excluded from team building — click to include' : 'Exclude from team building');
@@ -5246,7 +5252,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v111'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v112'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
