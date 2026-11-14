@@ -203,8 +203,8 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .chip.mega-chip .mega-ico { height: 13px; vertical-align: -2px; }
 .team-slots .mega-ico { height: 13px; vertical-align: -2px; }
 .tag.excl { background: rgba(87,80,63,.1); color: var(--muted); border-color: var(--ink2); }
-.mon-actions { display: flex; gap: 4px; margin-top: 6px; }
-.mon-actions button { flex: 1; }
+.mon-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mon-actions button { flex: 1 1 auto; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
 .mon-del { position: absolute; top: 5px; right: 7px; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0; }
 .mon-del:hover { color: var(--bad); }
 .mon-head-pin { background: none; border: none; cursor: pointer; padding: 0; font-size: 11.5px; line-height: 1.2; color: var(--muted); }
@@ -5252,7 +5252,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v112'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v113'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
