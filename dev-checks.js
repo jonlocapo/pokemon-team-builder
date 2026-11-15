@@ -187,17 +187,38 @@ console.log('--- gender forms (Basculegion-F / Meowstic-F / Indeedee-F / Oinkolo
   ok('Meowstic megas are labelled by gender', forms(678).some(f => f.label === 'Meowstic (Mega M)') && forms(678).some(f => f.label === 'Meowstic (Mega F)'), forms(678).map(f => f.label));
 }
 
-console.log('--- Wormadam cloaks ---');
+console.log('--- fixed forms, regional fixes, item and battle forms ---');
 {
-  const sandy = api.FORM_BY_ID.get(10004), trash = api.FORM_BY_ID.get(10005);
+  const F = id => api.FORM_BY_ID.get(id);
+  const c = (id, v) => api.evoChildrenOf(id, v || '');
+  const sandy = F(10004), trash = F(10005);
   ok('Sandy and Trash Cloak exist with their own types', !!sandy && !!trash && sandy.types.join() === 'bug,ground' && trash.types.join() === 'bug,steel', [sandy, trash]);
   ok('Sandy and Trash Cloak have their own stats', sandy.stats.join() === '60,79,105,59,85,36' && trash.stats.join() === '60,69,95,69,95,36');
-  ok('cloaks are separate Pokémon (not tickable on a Plant Cloak)', api.isSeparateForm(sandy) && api.isSeparateForm(trash) && !api.tickableFormsOf(413).length);
-  const c = api.evoChildrenOf(412, '');
-  ok('Burmy evolves into all three Wormadams and Mothim', [413, 10004, 10005, 414].every(k => c.includes(k)) && c.length === 4, c);
-  ok('a cloak Wormadam does not evolve', !api.evoChildrenOf(10004, '').length && !api.evoChildrenOf(10005, '').length);
+  const fixedIds = [10004, 10005, 10016, 10247, 10027, 10028, 10029, 10030, 10031, 10032, 10061, 10151, 10126, 10152, 10184, 10191, 10261, 10262, 10263];
+  ok('every fixed form is a separate Pokémon', fixedIds.every(id => F(id) && F(id).kind === 'fixed' && api.isSeparateForm(F(id))), fixedIds.filter(id => !(F(id) && api.isSeparateForm(F(id)))));
+  ok('fixed forms are not tickable on the base', [413, 550, 710, 711, 670, 744, 745, 849, 892, 931, 999].every(sid => !api.tickableFormsOf(sid).some(f => f.kind === 'fixed')));
+  ok('Burmy evolves into all three Wormadams and Mothim', [413, 10004, 10005, 414].every(k => c(412).includes(k)) && c(412).length === 4, c(412));
+  ok('a cloak Wormadam does not evolve', !c(10004).length && !c(10005).length);
+  ok('Rockruff reaches Midday and Midnight, Own Tempo Rockruff reaches Dusk', c(744).join() === '745,10126' && c(10151).join() === '10152', [c(744), c(10151)]);
+  ok('Toxel reaches both Toxtricity, Kubfu both Urshifu', c(848).join() === '849,10184' && c(891).join() === '892,10191', [c(848), c(891)]);
+  ok('Pumpkaboo keeps its size through evolution', c(710).join() === '711' && c(10027).join() === '10030' && c(10028).join() === '10031' && c(10029).join() === '10032', [c(10027), c(10028), c(10029)]);
+  ok('Eternal Floette never evolves, a normal one still does', !c(10061).length && c(670).join() === '671', [c(10061), c(670)]);
+  ok('Roaming Gimmighoul still evolves into Gholdengo', c(10263).join() === '1000', c(10263));
+  ok('Blue-Striped Basculin has Rock Head and no evolution', F(10016).abilities[0] === 'rock-head' && !c(10016).length);
+  ok('Galarian Darmanitan exists and Galarian Darumaka evolves into it', F(10177) && F(10177).kind === 'galar' && c(10176).join() === '10177' && c(554).join() === '555', [c(10176), c(554)]);
+  ok('the three Paldean Tauros breeds exist as regional forms', [10250, 10251, 10252].every(id => F(id) && F(id).kind === 'paldea') && F(10251).types.join() === 'fighting,fire' && F(10252).types.join() === 'fighting,water');
+  ok('labels follow a base already named by its form', F(10184).label === 'Toxtricity Low Key' && F(10191).label === 'Urshifu Rapid Strike' && F(10261).label === 'Squawkabilly Yellow Plumage', [F(10184).label, F(10191).label, F(10261).label]);
+  const items = { 641: 10019, 642: 10020, 645: 10021, 905: 10249, 483: 10245, 484: 10246, 888: 10188, 889: 10189, 800: 10155, 382: 10077, 383: 10078, 1017: 10273 };
+  ok('item forms (Therians, Origins, Crowned, Dusk Mane, Primals, masks) are tickable', Object.entries(items).every(([sid, fid]) => api.tickableFormsOf(Number(sid)).some(f => f.id === fid && f.kind === 'item')), Object.entries(items).filter(([sid, fid]) => !api.tickableFormsOf(Number(sid)).some(f => f.id === fid)));
+  ok('both Calyrex riders are tickable', [10193, 10194].every(fid => api.tickableFormsOf(898).some(f => f.id === fid)));
+  ok('battle forms (Meloetta, Aegislash, Minior Core, Terapagos, Ash-Greninja) are tickable', [[648, 10018], [681, 10026], [774, 10136], [1024, 10276], [658, 10117]].every(([sid, fid]) => api.tickableFormsOf(sid).some(f => f.id === fid && f.kind === 'misc')));
+  ok('Primal Groudon sets sun, Primal Kyogre sets rain', api.ABILITY_DEFS['desolate-land'].setsWeather === 'sun' && api.ABILITY_DEFS['primordial-sea'].setsWeather === 'rain' && F(10078).abilities[0] === 'desolate-land');
+  ok('new abilities follow their analogues', api.ABILITY_DEFS['as-one-glastrier'].atk === api.ABILITY_DEFS['chilling-neigh'].atk && api.ABILITY_DEFS['as-one-spectrier'].spa === api.ABILITY_DEFS['grim-neigh'].spa && api.ABILITY_DEFS['tera-shell'].hp === api.ABILITY_DEFS['multiscale'].hp);
   const res = api.speciesResolver('expansion');
   ok('resolver maps the expansion cloaks', res.resolve(1059) === 413 && res.formOf(1059) === 10004 && res.resolve(1060) === 413 && res.formOf(1060) === 10005, [res.formOf(1059), res.formOf(1060)]);
+  ok('resolver maps kept forms (Lycanroc Dusk, Calyrex Shadow, Tauros Aqua, Minior Core)', res.formOf(1174) === 10152 && res.formOf(1233) === 10194 && res.formOf(1404) === 10252 && res.formOf(1203) === 10136, [res.formOf(1174), res.formOf(1233), res.formOf(1404), res.formOf(1203)]);
+  ok('cosmetic constants import as their species (Unown B, Vivillon, Gmax, totem, Tera Ogerpon)', res.resolve(1024) === 201 && res.formOf(1024) === null && res.resolve(1131) === 666 && res.resolve(1500) === 143 && res.resolve(1476) === 20 && res.formOf(1476) === 10092 && res.resolve(1421) === 1017 && res.formOf(1421) === 10273, [res.resolve(1024), res.resolve(1131), res.resolve(1500), res.formOf(1476), res.formOf(1421)]);
+  ok('save-file overrides still win (Meowstic-F, Meowstic megas)', res.formOf(1155) === 10025 && res.formOf(1561) === 10314 && res.formOf(1562) === 10326);
   ok('a Trash Cloak entry types as Bug/Steel', api.typesOf({ species: 413, form: 10005 }).join() === 'bug,steel', api.typesOf({ species: 413, form: 10005 }));
 }
 

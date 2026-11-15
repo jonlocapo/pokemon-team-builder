@@ -97,31 +97,44 @@ function prettyBase(name) {
 const FORM_KIND = {
   // kind: label used for the form-filter toggles in the builder
   'appliance': 'Rotom appliances',
-  'item': 'Item/location forms (Deoxys, Giratina, Shaymin, Kyurem, Necrozma, Hoopa)',
-  'misc': 'Misc forms (Wishiwashi, Minior, Palafin, Oricorio, Eiscue, Darmanitan, Zygarde, Castform, Silvally, Ogerpon, Enamorus, Tauros, Basculin, Ash-Greninja, Ursaluna-Bloodmoon)',
+  'item': 'Item/location forms (Deoxys, Giratina, Shaymin, Kyurem, Necrozma, Hoopa, Therians, Origins, Crowned, Calyrex riders, Ogerpon masks, Primals)',
+  'misc': 'Misc forms (Wishiwashi, Minior, Palafin, Oricorio, Eiscue, Darmanitan, Zygarde, Castform, Silvally, Ash-Greninja, Ursaluna-Bloodmoon, Meloetta, Aegislash, Terapagos)',
+  'fixed': 'Fixed forms (Wormadam, Basculin, Pumpkaboo, Gourgeist, Floette, Rockruff, Lycanroc, Toxtricity, Urshifu, Squawkabilly, Gimmighoul)',
 };
+// Forms an individual is born or evolves into and keeps for good: separate Pokémon in the
+// builder, like the regional forms. Forms identical to the base in types, stats and
+// abilities (Squawkabilly Blue, Minior colours, Tatsugiri shapes...) stay out as cosmetic.
+const FIXED_FORMS = [
+  'wormadam-sandy', 'wormadam-trash', 'basculin-white-striped', 'basculin-blue-striped',
+  'pumpkaboo-small', 'pumpkaboo-large', 'pumpkaboo-super', 'gourgeist-small', 'gourgeist-large', 'gourgeist-super',
+  'floette-eternal', 'rockruff-own-tempo', 'lycanroc-midnight', 'lycanroc-dusk', 'toxtricity-low-key',
+  'urshifu-rapid-strike', 'squawkabilly-yellow-plumage', 'squawkabilly-white-plumage', 'gimmighoul-roaming',
+];
 const CURATED_FORM_NAMES = new Set([
   // rotom
   'rotom-wash', 'rotom-heat', 'rotom-frost', 'rotom-fan', 'rotom-mow',
   // item/location forms
   'deoxys-attack', 'deoxys-defense', 'deoxys-speed',
   'giratina-origin', 'shaymin-sky', 'kyurem-black', 'kyurem-white',
-  'necrozma-dawn', 'necrozma-dusk-wings', 'necrozma-ultra', 'hoopa-unbound',
+  'necrozma-dawn', 'necrozma-dusk', 'necrozma-ultra', 'hoopa-unbound',
+  'tornadus-therian', 'thundurus-therian', 'landorus-therian', 'dialga-origin', 'palkia-origin',
+  'zacian-crowned', 'zamazenta-crowned', 'calyrex-ice', 'calyrex-shadow', 'kyogre-primal', 'groudon-primal',
   // misc
   'darmanitan-zen', 'darmanitan-galar-zen', 'zygarde-10', 'zygarde-complete',
-  'wishiwashi-school', 'minior-meteor', 'oricorio-pom-pom', 'oricorio-sensu', 'oricorio-pau',
-  'eiscue-noice', 'palafin-hero', 'basculin-white-striped', 'ursaluna-bloodmoon',
-  'ogerpon-wellspring', 'ogerpon-hearthflame', 'ogerpon-cornerstone',
-  'enamorus-therian', 'tauros-paldea-combat', 'tauros-paldea-blaze', 'tauros-paldea-aqua',
-  'ash-greninja', 'castform-sunny', 'castform-rainy', 'castform-snowy',
+  'wishiwashi-school', 'minior-red', 'oricorio-pom-pom', 'oricorio-sensu', 'oricorio-pau',
+  'eiscue-noice', 'palafin-hero', 'ursaluna-bloodmoon',
+  'ogerpon-wellspring-mask', 'ogerpon-hearthflame-mask', 'ogerpon-cornerstone-mask',
+  'enamorus-therian', 'tauros-paldea-combat-breed', 'tauros-paldea-blaze-breed', 'tauros-paldea-aqua-breed',
+  'darmanitan-galar-standard', 'meloetta-pirouette', 'aegislash-blade', 'terapagos-terastal',
+  'greninja-ash', 'castform-sunny', 'castform-rainy', 'castform-snowy',
   'silvally-bug', 'silvally-dark', 'silvally-dragon', 'silvally-electric', 'silvally-fairy',
   'silvally-fighting', 'silvally-fire', 'silvally-flying', 'silvally-ghost', 'silvally-grass',
   'silvally-ground', 'silvally-ice', 'silvally-poison', 'silvally-psychic', 'silvally-rock',
   'silvally-steel', 'silvally-water',
   // partner forms (LGPE starters: own stats, can never evolve)
   'pikachu-starter', 'eevee-starter',
-  // Wormadam cloaks (fixed at evolution: the Plant Cloak is the base species)
-  'wormadam-sandy', 'wormadam-trash',
+  // fixed forms: set at birth or evolution, never switchable (see FIXED_FORMS)
+  ...FIXED_FORMS,
 ]);
 
 // cosmetic-only mega duplicates: one real mega per species (the pattern/colour is looks only)
@@ -132,14 +145,17 @@ function formKindOf(name) {
   if (/-female$/.test(name)) return 'gender';   // the base species entry is the male
   if (name.endsWith('-mega') || /-mega-[xyz]$/.test(name)) return 'mega';
   if (name.endsWith('-alola')) return 'alola';
-  if (name.endsWith('-galar')) return 'galar';
+  if (name.endsWith('-galar') || name === 'darmanitan-galar-standard') return 'galar';
   if (name.endsWith('-hisui')) return 'hisui';
-  if (name.endsWith('-paldea')) return 'paldea';
+  if (name.endsWith('-paldea') || /^tauros-paldea-.+-breed$/.test(name)) return 'paldea';
   if (name.startsWith('rotom-')) return 'appliance';
   if (name === 'pikachu-starter' || name === 'eevee-starter') return 'starter';
-  if (name.startsWith('wormadam-')) return 'cloak';
+  if (FIXED_FORMS.includes(name)) return 'fixed';
   const item = ['deoxys-attack', 'deoxys-defense', 'deoxys-speed', 'giratina-origin', 'shaymin-sky',
-    'kyurem-black', 'kyurem-white', 'necrozma-dawn', 'necrozma-dusk-wings', 'necrozma-ultra', 'hoopa-unbound'];
+    'kyurem-black', 'kyurem-white', 'necrozma-dawn', 'necrozma-dusk', 'necrozma-ultra', 'hoopa-unbound',
+    'tornadus-therian', 'thundurus-therian', 'landorus-therian', 'enamorus-therian', 'dialga-origin', 'palkia-origin',
+    'zacian-crowned', 'zamazenta-crowned', 'calyrex-ice', 'calyrex-shadow', 'kyogre-primal', 'groudon-primal',
+    'ogerpon-wellspring-mask', 'ogerpon-hearthflame-mask', 'ogerpon-cornerstone-mask'];
   if (item.includes(name)) return 'item';
   return 'misc';
 }
@@ -148,15 +164,15 @@ const FORM_LABEL = {
   'rotom-wash': 'Wash', 'rotom-heat': 'Heat', 'rotom-frost': 'Frost', 'rotom-fan': 'Fan', 'rotom-mow': 'Mow',
   'deoxys-attack': 'Attack', 'deoxys-defense': 'Defense', 'deoxys-speed': 'Speed',
   'giratina-origin': 'Origin', 'shaymin-sky': 'Sky', 'kyurem-black': 'Black', 'kyurem-white': 'White',
-  'necrozma-dawn': 'Dawn Wings', 'necrozma-dusk-wings': 'Dusk Mane', 'necrozma-ultra': 'Ultra',
+  'necrozma-dawn': 'Dawn Wings', 'necrozma-dusk': 'Dusk Mane', 'necrozma-ultra': 'Ultra',
   'hoopa-unbound': 'Unbound', 'darmanitan-zen': 'Zen Mode', 'darmanitan-galar-zen': 'Galar Zen',
   'zygarde-10': '10%', 'zygarde-complete': 'Complete', 'wishiwashi-school': 'School',
-  'minior-meteor': 'Meteor', 'oricorio-pom-pom': 'Pom-Pom', 'oricorio-sensu': 'Sensu', 'oricorio-pau': "Pa'u",
-  'eiscue-noice': 'Noice', 'palafin-hero': 'Hero', 'basculin-white-striped': 'White-Striped',
-  'ursaluna-bloodmoon': 'Bloodmoon', 'ogerpon-wellspring': 'Wellspring Mask',
-  'ogerpon-hearthflame': 'Hearthflame Mask', 'ogerpon-cornerstone': 'Cornerstone Mask',
-  'enamorus-therian': 'Therian', 'tauros-paldea-combat': 'Combat', 'tauros-paldea-blaze': 'Blaze',
-  'tauros-paldea-aqua': 'Aqua', 'ash-greninja': 'Ash', 'castform-sunny': 'Sunny', 'castform-rainy': 'Rainy',
+  'minior-red': 'Core', 'oricorio-pom-pom': 'Pom-Pom', 'oricorio-sensu': 'Sensu', 'oricorio-pau': "Pa'u",
+  'eiscue-noice': 'Noice', 'palafin-hero': 'Hero', 'basculin-white-striped': 'White-Striped', 'basculin-blue-striped': 'Blue-Striped',
+  'ursaluna-bloodmoon': 'Bloodmoon', 'ogerpon-wellspring-mask': 'Wellspring Mask',
+  'ogerpon-hearthflame-mask': 'Hearthflame Mask', 'ogerpon-cornerstone-mask': 'Cornerstone Mask',
+  'enamorus-therian': 'Therian', 'tauros-paldea-combat-breed': 'Paldean Combat', 'tauros-paldea-blaze-breed': 'Paldean Blaze',
+  'tauros-paldea-aqua-breed': 'Paldean Aqua', 'greninja-ash': 'Ash', 'castform-sunny': 'Sunny', 'castform-rainy': 'Rainy',
   'castform-snowy': 'Snowy', 'silvally-bug': 'Bug', 'silvally-dark': 'Dark', 'silvally-dragon': 'Dragon',
   'silvally-electric': 'Electric', 'silvally-fairy': 'Fairy', 'silvally-fighting': 'Fighting',
   'silvally-fire': 'Fire', 'silvally-flying': 'Flying', 'silvally-ghost': 'Ghost', 'silvally-grass': 'Grass',
@@ -164,15 +180,29 @@ const FORM_LABEL = {
   'silvally-rock': 'Rock', 'silvally-steel': 'Steel', 'silvally-water': 'Water',
   'pikachu-starter': 'Partner', 'eevee-starter': 'Partner',
   'wormadam-sandy': 'Sandy Cloak', 'wormadam-trash': 'Trash Cloak',
+  'tornadus-therian': 'Therian', 'thundurus-therian': 'Therian', 'landorus-therian': 'Therian',
+  'dialga-origin': 'Origin', 'palkia-origin': 'Origin', 'zacian-crowned': 'Crowned', 'zamazenta-crowned': 'Crowned',
+  'calyrex-ice': 'Ice Rider', 'calyrex-shadow': 'Shadow Rider', 'kyogre-primal': 'Primal', 'groudon-primal': 'Primal',
+  'meloetta-pirouette': 'Pirouette', 'aegislash-blade': 'Blade', 'terapagos-terastal': 'Terastal',
+  'pumpkaboo-small': 'Small', 'pumpkaboo-large': 'Large', 'pumpkaboo-super': 'Super',
+  'gourgeist-small': 'Small', 'gourgeist-large': 'Large', 'gourgeist-super': 'Super',
+  'floette-eternal': 'Eternal Flower', 'rockruff-own-tempo': 'Own Tempo', 'lycanroc-midnight': 'Midnight',
+  'lycanroc-dusk': 'Dusk',
+  'gimmighoul-roaming': 'Roaming',
 };
 
 function formVariant(name) {
   if (/-female$/.test(name)) return 'female';
   if (name.endsWith('-alola')) return 'alola';
-  if (name.endsWith('-galar')) return 'galar';
+  if (name.endsWith('-galar') || name === 'darmanitan-galar-standard') return 'galar';
   if (name.endsWith('-hisui')) return 'hisui';
-  if (name.endsWith('-paldea')) return 'paldea';
+  if (name.endsWith('-paldea') || /^tauros-paldea-.+-breed$/.test(name)) return 'paldea';
   if (name === 'basculin-white-striped') return 'white-striped';
+  if (name === 'basculin-blue-striped') return 'blue-striped';
+  if (/^(pumpkaboo|gourgeist)-(small|large|super)$/.test(name)) return name.split('-')[1]; // size carries through evolution
+  if (name === 'rockruff-own-tempo') return 'own-tempo';
+  if (name === 'floette-eternal') return 'eternal';
+  if (name === 'gimmighoul-roaming') return 'roaming';
   if (name === 'pikachu-starter' || name === 'eevee-starter') return 'starter';
   return '';
 }
@@ -191,6 +221,27 @@ function formLabel(name, baseName) {
   if (k === 'hisui') return baseName + ' (Hisuian)';
   if (k === 'paldea') return baseName + ' (Paldean)';
   return baseName + ' (' + prettyBase(name.replace(/^[a-z0-9-]+-/, '')) + ')';
+}
+
+// Expansion species constants PokeAPI has no record for. Cosmetic variants (Unown letters,
+// Vivillon patterns, Gmax, totems, Tera Ogerpon...) are the species or form underneath;
+// a few constants spell a kept form differently from PokeAPI. isKept(name) -> id or null.
+const EXP_ALIASES = {
+  'necrozma-dusk-mane': 'necrozma-dusk', 'necrozma-dawn-wings': 'necrozma-dawn',
+  'squawkabilly-yellow': 'squawkabilly-yellow-plumage', 'squawkabilly-white': 'squawkabilly-white-plumage',
+  'zygarde-10-aura-break': 'zygarde-10', 'zygarde-10-power-construct': 'zygarde-10', 'zygarde-50-power-construct': 'zygarde',
+};
+function expansionFallback(norm, isKept) {
+  let n = EXP_ALIASES[norm] || norm;
+  n = n.replace(/-(gmax|totem-disguised|totem|tera)$/, '');
+  n = n.replace(/^minior-core-[a-z]+$/, 'minior-red')
+    .replace(/^tauros-paldea-(combat|blaze|aqua)$/, 'tauros-paldea-$1-breed')
+    .replace(/^ogerpon-(wellspring|hearthflame|cornerstone)$/, 'ogerpon-$1-mask');
+  for (const parts = n.split('-'); parts.length; parts.pop()) {
+    const id = isKept(parts.join('-'));
+    if (id) return id;
+  }
+  return null;
 }
 
 function stripFormSuffix(name) {
@@ -319,6 +370,13 @@ async function main() {
     }
     const table = [];
     const usedIdx = new Set();
+    // a kept record by its PokeAPI name, or a species by its species name ("minior", whose
+    // default record is "minior-red-meteor")
+    const keptIdOf = n => {
+      for (const [pid2, pname] of pokeNameById) if (pname === n && (pid2 <= 1025 || pokeById.get(pid2))) return pid2;
+      for (const [sid, sname] of baseNameById) if (sname === n) return sid;
+      return null;
+    };
     for (const [name, idx] of entries) {
       if (usedIdx.has(idx)) continue; // duplicate explicit values
       usedIdx.add(idx);
@@ -332,12 +390,12 @@ async function main() {
           if (pokeId !== null) break;
         }
       }
+      if (pokeId !== null && pokeId > 1025 && !pokeById.get(pokeId)) pokeId = null; // form we don't keep
+      if (pokeId === null) pokeId = expansionFallback(norm, keptIdOf);
       if (pokeId !== null && pokeId <= 1025) {
         if (pokeId !== idx) table.push([idx, pokeId]);
       } else if (pokeId !== null) {
-        const p = pokeById.get(pokeId);
-        if (p) table.push([idx, p.speciesId, pokeId]);
-        else table.push([idx, 0, 0, name]);
+        table.push([idx, pokeById.get(pokeId).speciesId, pokeId]);
       } else {
         table.push([idx, 0, 0, name]);
       }
@@ -373,7 +431,10 @@ async function main() {
     if (!baseId) { console.warn('   !! could not map form to base:', formName); continue; }
     const base = pokeById.get(baseId);
     const baseDisp = EX_NAME.get(baseId) || prettyBase(base.name);
-    const label = formName === 'tatsugiri-curly-mega' ? 'Tatsugiri (Mega)' : formLabel(formName, baseDisp);
+    // bases already named by their form ("Toxtricity Amped", "Squawkabilly Green Plumage"): the other forms follow suit
+    const FULL_LABEL = { 'tatsugiri-curly-mega': 'Tatsugiri (Mega)', 'toxtricity-low-key': 'Toxtricity Low Key', 'urshifu-rapid-strike': 'Urshifu Rapid Strike',
+      'squawkabilly-yellow-plumage': 'Squawkabilly Yellow Plumage', 'squawkabilly-white-plumage': 'Squawkabilly White Plumage' };
+    const label = FULL_LABEL[formName] || formLabel(formName, baseDisp);
     const kind = formKindOf(formName);
     const variant = formVariant(formName);
     formMeta.push({ id: pokeId, baseId, kind, variant, label, name: formName });
@@ -394,7 +455,7 @@ async function main() {
   // child with same variant form exists -> that form id; else the child species itself
   for (const s of species) {
     const kids = s.evo || [];
-    for (const v of ['alola', 'galar', 'hisui', 'paldea']) {
+    for (const v of ['alola', 'galar', 'hisui', 'paldea', 'small', 'large', 'super']) {
       const mapped = [];
       for (const c of kids) {
         const fid = formIdOf(c, v);
@@ -419,6 +480,11 @@ async function main() {
     550:  { '': [], 'white-striped': [902] },                    // basculin: none / basculegion
     215:  { '': [461], 'hisui': [903] },                        // sneasel: weavile / (hisui form) sneasler
     562:  { '': [563], 'galar': [867] },                         // yamask: cofagrigus / runerigus
+    412:  { '': [413, 10004, 10005, 414] },                       // burmy: any wormadam cloak / mothim
+    744:  { '': [745, 10126], 'own-tempo': [10152] },            // rockruff: midday / midnight; own tempo: dusk
+    848:  { '': [849, 10184] },                                  // toxel: amped / low key
+    891:  { '': [892, 10191] },                                  // kubfu: single / rapid strike
+    670:  { '': [671], 'eternal': [] },                          // floette: florges; eternal flower never evolves
   };
   for (const [sid, map] of Object.entries(EVO_FIXUPS)) evoMap[Number(sid)] = map;
   // partner pikachu / partner eevee can never evolve (empty variant list, not fallback)
@@ -431,7 +497,7 @@ async function main() {
     formGroups: {
       mega: 'Mega Evolutions', alola: 'Alolan forms', galar: 'Galarian forms', hisui: 'Hisuian forms',
       paldea: 'Paldean forms', appliance: 'Rotom appliances', item: 'Item/location forms',
-      misc: 'Misc forms', starter: 'Partner forms', cloak: 'Wormadam cloaks',
+      misc: 'Misc forms', starter: 'Partner forms', fixed: 'Fixed forms',
     },
     growth: { rateById: Object.fromEntries(growthRateById), curves: growthCurves },
     expansion: expansionTable,
