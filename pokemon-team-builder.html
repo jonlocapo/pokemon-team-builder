@@ -2224,10 +2224,11 @@ function* searchTeamsHeuristicGen(budgetOpts) {
       yield;
       improved = false; pass++;
       let cur = cand.score.total;
-      const inTeam = new Set(cand.team.map(t => t.e.id));
-      const megaNow = megaIn(cand.team);
       for (let slot = 0; slot < cand.team.length; slot++) {
         if (cand.team[slot].e.pinned) continue; // pinned keep their slot
+        // per slot: an earlier slot's swap this pass may have changed the members and added a mega
+        const inTeam = new Set(cand.team.map(t => t.e.id));
+        const megaNow = megaIn(cand.team);
         const pool = [];
         let guard = 0;
         while (pool.length < 24 && guard++ < 200) {
@@ -2263,6 +2264,11 @@ function* searchTeamsHeuristicGen(budgetOpts) {
           }
           const saved = cand.team[slot];
           cand.team[slot] = { e: x.e, form: x.v.form };
+          // a form switch on the slot's own entry (base -> mega, or into a setter form) skips
+          // the pool filters above: the one-mega and one-setter rules are checked on the trial
+          if (megaIn(cand.team) > 1
+              || cand.team.filter(t => setsWeatherAbility(t.e, t.form)).length > 1
+              || cand.team.filter(t => setsTerrainAbility(t.e, t.form)).length > 1) { cand.team[slot] = saved; continue; }
           const s = scoreTeam(cand.team, profiles).total;
           if (s > cur + 0.001) {
             cur = s; cand.score = scoreTeam(cand.team, profiles);
@@ -5254,7 +5260,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v115'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v116'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

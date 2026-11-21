@@ -84,6 +84,38 @@ console.log('--- exact vs brute force (12 mons) ---');
   const found = api.searchTeamsHeuristic()[0].score.total;
   ok('heuristic matches the brute force', found >= best - 1e-9, [found, best, tested]);
 }
+console.log('--- the search never breaks the one-mega / one-setter rules (40-mon box) ---');
+{
+  // a random box (seeded) where the hill climb used to slip in a second mega through a
+  // stale mega count / an unchecked base -> mega form switch, then beat the exact optimum
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const megaBases = [...api.FORMS_BY_BASE.entries()].filter(([, fs]) => fs.some(f => f.kind === 'mega')).map(([b]) => b);
+  const pool = [...api.SPECIES_BY_ID.keys()].filter(id => id <= 1025);
+  const mkBox = () => {
+    const box = [], used = new Set();
+    while (box.length < 40) {
+      const useMega = rnd() < 0.15;
+      const sp = useMega ? megaBases[Math.floor(rnd() * megaBases.length)] : pool[Math.floor(rnd() * pool.length)];
+      if (used.has(sp)) continue; used.add(sp);
+      const megas = (api.FORMS_BY_BASE.get(sp) || []).filter(f => f.kind === 'mega').map(f => f.id);
+      box.push({ id: box.length + 1, species: sp, form: null, avail: useMega ? megas.slice(0, 1) : [], availBase: true, pinned: false, excluded: false,
+        level: 5 + Math.floor(rnd() * 22), nature: null, ability: null, shiny: rnd() < 0.15, alpha: false, ivs: null, evs: null, srcKey: null });
+    }
+    return box;
+  };
+  mkBox(); // box 0 of the seed: the failing one was box 1
+  api.state.box = mkBox();
+  for (const e of api.state.box) api.migrateEntry(e);
+  const P = api.computeProfiles();
+  const truth = api.searchExactTeams({ nodeBudget: 1e10, deadline: Infinity });
+  const res = api.searchTeams({ fast: false, deadlineMs: 600 });
+  const bad = res.filter(r => r.team.filter(x => P.get(x.e.id).variantFor(x.form).isMega).length > 1
+    || r.team.filter(x => api.setsWeatherAbility(x.e, x.form)).length > 1 || r.team.filter(x => api.setsTerrainAbility(x.e, x.form)).length > 1);
+  ok('no returned team carries two megas or two setters', bad.length === 0, bad.map(r => r.team.map(x => x.form)));
+  ok('the best team matches the exact optimum (no illegal team above it)', Math.abs(res[0].score.total - truth.best.score.total) < 1e-6, [res[0].score.total, truth.best.score.total]);
+  api.state.box = [];
+}
 console.log('--- parallel plumbing ---');
 {
   const workerSrc = api.coreSourceText() + '\n' + api.WORKER_SHIM;
