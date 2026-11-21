@@ -2597,9 +2597,23 @@ function searchExactTeams(opts) {
 
   // candidate pool: every variant of every entry (fields precomputed for the bound)
   const all = [];
+  // a shiny scores ×lineShiny next to a non-shiny of its own line (scoreTeam): the bound
+  // must allow it whenever such a sibling is pickable
+  const lineShiny = f.lineShiny || 1.4;
+  const nonShinySpecies = new Set(box.filter(e => !e.shiny).map(e => e.species));
+  const lineBoost = e => {
+    if (!e.shiny || lineShiny <= 1) return 1;
+    const line = LINE_BY_SPECIES.get(e.species) || new Set([e.species]);
+    for (const sp of line) if (nonShinySpecies.has(sp)) return lineShiny;
+    return 1;
+  };
   for (const e of box) {
+    // over the hard cap and unpinned: the DFS can never take it, so keep it out of the bound
+    const lv = levelOf(e);
+    if (hardCapOn && !e.pinned && lv != null && lv > targetLvEx) continue;
     const prof = profiles.get(e.id);
     const ab = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')];
+    const boost = lineBoost(e);
     for (const v of prof.variants) {
       // bound inputs take the best field context per candidate so pruning stays
       // admissible even though a team is scored under its own setters' field
@@ -2608,8 +2622,15 @@ function searchExactTeams(opts) {
       const maxArr = get => { const a = get(ctxs[0]).slice(); for (const c of ctxs.slice(1)) { const b = get(c); for (let i = 0; i < a.length; i++) if (b[i] > a[i]) a[i] = b[i]; } return a; };
       all.push({
         e, prof, v, key: identKey({ e, form: v.form }), util: (ab && ab.utility) || 0,
-        stat: maxNum(c => c.monScore), ts: maxNum(c => c.typeScore), off: maxArr(c => c.offBestArr),
+        stat: maxNum(c => c.monScore) * boost, ts: maxNum(c => c.typeScore), off: maxArr(c => c.offBestArr),
         ax: maxArr(c => [c.PS, c.SS, c.PT, c.ST]), roleIdx: ROLES.indexOf(v.role),
+        // synergy credits a member once per type it is WEAK to, so its weakness count caps it
+        weak: maxNum(c => c.defM.filter(m => m > 1).length),
+        // the team compendium per type is 1.5[any immune] + 0.35 min(res,2) - 0.35 min(weak,2)
+        // - 0.7 max(0,weak-2), never above the members' own 1.5 imm + 0.35 res - 0.35 weak summed
+        comp: maxNum(c => c.defM.reduce((a, m) => a + (m === 0 ? 1.5 : m < 1 ? 0.35 : m > 1 ? -0.35 : 0), 0)),
+        // team fit: need <= 1 on each stat, so a member earns at most its two best stat norms
+        fit: maxNum(c => { const n = c.st.map(x => x / 100).sort((a, b) => b - a); return n[0] + n[1]; }),
       });
     }
   }
@@ -2655,27 +2676,60 @@ function searchExactTeams(opts) {
   const E = entries.length;
   if (E < targetSize) return null;
 
-  // suffix maxima / sorted suffixes for O(1)-ish bounds
-  const sufOff = [], sufAxis = [], sufRole = [], sufStats = [], sufType = [], sufUtil = [];
-  sufOff[E] = new Array(18).fill(0); sufAxis[E] = [0, 0, 0, 0]; sufRole[E] = 0;
-  sufStats[E] = []; sufType[E] = []; sufUtil[E] = [];
+  // suffix maxima / sorted suffixes for O(1)-ish bounds. One value per ENTRY (a team takes
+  // at most one variant of each), stats split by terminal status (the terminal cap) with
+  // the mega upgrade counted once (one mega per team).
+  const prefix = arr => { const s = arr.slice().sort((a, b) => b - a), p = [0]; for (const x of s) p.push(p[p.length - 1] + x); return p; };
+  const typeVal = c => c.ts / 2.5 + c.weak / 3 + c.comp / 2.5;
+  const fitW = f.fit || 4;
+  // over-target fine, exactly as scoreTeam charges it per member
+  const overFine = f.overFine != null ? f.overFine : 60, Tlv = state.settings.levelTarget || 1;
+  const fineOf = e => (overFine && typeof e.level === 'number' && e.level > Tlv)
+    ? overFine * (Math.log(1 + e.level - Tlv) / Math.log(1 + Math.max(1, 100 - Tlv))) : 0;
+  // Every per-member part of the score folded into ONE weighted value per candidate:
+  // stats/6, per-mon typing + synergy + compendium share, team fit, utility minus the
+  // over-target fine.
+  // Taking the best six of the sum (not the best six of each part separately) keeps a
+  // strong but over-levelled mon from lending its stats and a low-level mon's zero fine
+  // to the same bound.
+  const addVal = c => c.stat / 6 * (W.stats / 100) + typeVal(c) * (W.typing / 100)
+    + c.fit * fitW * (W.statBalance / 100) + (c.util - fineOf(c.e)) * (W.capEvo / 100);
+  for (const c of keep.values()) c.add = addVal(c);
+  const entB = entries.map(en => {
+    const nonMega = en.vars.filter(c => !c.v.isMega), mega = en.vars.filter(c => c.v.isMega);
+    const maxOf = vs => Math.max(...vs.map(c => c.add));
+    const base = nonMega.length ? maxOf(nonMega) : maxOf(mega);
+    const gain = nonMega.length && mega.length ? Math.max(0, maxOf(mega) - base) : 0;
+    return { base, gain, term: en.vars[0].prof.termCountable };
+  });
+  const sufOff = [], sufAxis = [], sufRole = [], sufTermP = [], sufNonP = [], sufGain = [];
+  sufOff[E] = new Array(18).fill(0); sufAxis[E] = [0, 0, 0, 0]; sufRole[E] = 0; sufGain[E] = 0;
   for (let i = E - 1; i >= 0; i--) {
     sufOff[i] = sufOff[i + 1].slice(); sufAxis[i] = sufAxis[i + 1].slice(); sufRole[i] = sufRole[i + 1];
-    sufStats[i] = sufStats[i + 1].slice(); sufType[i] = sufType[i + 1].slice(); sufUtil[i] = sufUtil[i + 1].slice();
+    sufGain[i] = Math.max(sufGain[i + 1], entB[i].gain);
     for (const c of entries[i].vars) {
       for (let t = 0; t < 18; t++) if (c.off[t] > sufOff[i][t]) sufOff[i][t] = c.off[t];
       for (let a = 0; a < 4; a++) if (c.ax[a] > sufAxis[i][a]) sufAxis[i][a] = c.ax[a];
       if (c.roleIdx >= 0) sufRole[i] |= (1 << c.roleIdx);
-      sufStats[i].push(c.stat); sufType[i].push(c.ts); sufUtil[i].push(c.util);
     }
-    sufStats[i].sort((a, b) => b - a); sufType[i].sort((a, b) => b - a); sufUtil[i].sort((a, b) => b - a);
+    const rest = entB.slice(i);
+    sufTermP[i] = prefix(rest.filter(x => x.term).map(x => x.base));
+    sufNonP[i] = prefix(rest.filter(x => !x.term).map(x => x.base));
   }
-  const sumTop = (arr, k) => { let t = 0; for (let i = 0; i < k && i < arr.length; i++) t += arr[i]; return t; };
-  const fitPerMonUB = 2 * 2.55 * (f.fit || 4);
+  sufTermP[E] = [0]; sufNonP[E] = [0];
+  const top = (p, k) => p[Math.min(k, p.length - 1)];
+  // best `free` remaining per-member values with at most the terminal slots still open
+  const addTop = (idx, free) => {
+    const tp = sufTermP[idx], np = sufNonP[idx];
+    const jMax = Math.min(free, tp.length - 1, enforceTermCap ? Math.max(0, termCap - termUsed) : free);
+    let b = -Infinity;
+    for (let j = 0; j <= jMax; j++) { const s = tp[j] + top(np, free - j); if (s > b) b = s; }
+    return b + (megaUsed ? 0 : sufGain[idx]);
+  };
   const popcount = x => { let c = 0; while (x) { x &= x - 1; c++; } return c; };
 
   // incremental state (keeps the per-node bound to simple maxima/prefix reads)
-  let statsSum = 0, typeSum = 0, utilSum = 0, roleMask = 0, megaUsed = false, termUsed = 0, atCapUsed = 0, nodes = 0, aborted = false;
+  let addSum = 0, roleMask = 0, megaUsed = false, termUsed = 0, atCapUsed = 0, nodes = 0, aborted = false;
   let wSetUsed = 0, tSetUsed = 0;
   const chosenOff = new Array(18).fill(0);
   const chosenAx = [0, 0, 0, 0];
@@ -2685,7 +2739,6 @@ function searchExactTeams(opts) {
   let bestTotal = best ? best.score.total : -Infinity;
 
   const bound = (idx, free) => {
-    const statsUB = (statsSum + sumTop(sufStats[idx], free)) / 6;
     let off = 0;
     for (let t = 0; t < 18; t++) {
       const bv = chosenOff[t] > sufOff[idx][t] ? chosenOff[t] : sufOff[idx][t];
@@ -2697,11 +2750,10 @@ function searchExactTeams(opts) {
       const bv = chosenAx[a] > sufAxis[idx][a] ? chosenAx[a] : sufAxis[idx][a];
       axUB += f.archetype * Math.min(1, bv / 95);
     }
-    const sbUB = roleUB + axUB + 6 * fitPerMonUB;
-    const typingUB = (typeSum + sumTop(sufType[idx], free)) / 2.5 + 39.6 + 36;
-    const capUB = (f.tail != null ? f.tail : 30) + utilSum + sumTop(sufUtil[idx], free);
-    return statsUB * (W.stats / 100) + sbUB * (W.statBalance / 100) + typingUB * (W.typing / 100)
-      + off * (W.offense / 100) + capUB * (W.capEvo / 100);
+    // team-level parts on top of the per-member sum: roles + axes, offense, level-fit tail
+    return addSum + addTop(idx, free)
+      + (roleUB + axUB) * (W.statBalance / 100)
+      + off * (W.offense / 100) + (f.tail != null ? f.tail : 30) * (W.capEvo / 100);
   };
   const dfs = (idx, free) => {
     if (aborted) return;
@@ -2730,10 +2782,10 @@ function searchExactTeams(opts) {
         if (clvl === targetLvEx && atCapUsed >= maxAtCapEx) continue;
       }
       const pOff = chosenOff.slice(), pAx = chosenAx.slice(), pRole = roleMask;
-      const pStats = statsSum, pTs = typeSum, pUtil = utilSum, pMega = megaUsed, pTerm = termUsed, pAtCap = atCapUsed;
+      const pAdd = addSum, pMega = megaUsed, pTerm = termUsed, pAtCap = atCapUsed;
       const pWSet = wSetUsed, pTSet = tSetUsed;
       chosen.push(c); identSet.add(c.key);
-      statsSum += c.stat; typeSum += c.ts; utilSum += c.util;
+      addSum += c.add;
       for (let t = 0; t < 18; t++) if (c.off[t] > chosenOff[t]) chosenOff[t] = c.off[t];
       for (let a = 0; a < 4; a++) if (c.ax[a] > chosenAx[a]) chosenAx[a] = c.ax[a];
       if (c.roleIdx >= 0) roleMask |= (1 << c.roleIdx);
@@ -2748,7 +2800,7 @@ function searchExactTeams(opts) {
       chosen.pop(); identSet.delete(c.key);
       for (let t = 0; t < 18; t++) chosenOff[t] = pOff[t];
       for (let a = 0; a < 4; a++) chosenAx[a] = pAx[a];
-      roleMask = pRole; statsSum = pStats; typeSum = pTs; utilSum = pUtil; megaUsed = pMega; termUsed = pTerm; atCapUsed = pAtCap;
+      roleMask = pRole; addSum = pAdd; megaUsed = pMega; termUsed = pTerm; atCapUsed = pAtCap;
       wSetUsed = pWSet; tSetUsed = pTSet;
       if (aborted) return;
     }
@@ -5260,7 +5312,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v116'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v117'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

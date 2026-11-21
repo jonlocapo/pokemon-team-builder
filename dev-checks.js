@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility, identKeyOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -115,6 +115,60 @@ console.log('--- the search never breaks the one-mega / one-setter rules (40-mon
   ok('no returned team carries two megas or two setters', bad.length === 0, bad.map(r => r.team.map(x => x.form)));
   ok('the best team matches the exact optimum (no illegal team above it)', Math.abs(res[0].score.total - truth.best.score.total) < 1e-6, [res[0].score.total, truth.best.score.total]);
   api.state.box = [];
+}
+console.log('--- the exact search matches brute force on random boxes (megas, shiny lines, caps, fines) ---');
+{
+  // the branch-and-bound may only prune what can never win: on boxes small enough to
+  // enumerate every legal team, it must find exactly the brute-force optimum
+  let seed = 99;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const megaBases = [...api.FORMS_BY_BASE.entries()].filter(([, fs]) => fs.some(f => f.kind === 'mega')).map(([b]) => b);
+  const pool = [...api.SPECIES_BY_ID.keys()].filter(id => id <= 1025);
+  const pairs = [[1, 2], [4, 6], [7, 9], [246, 247], [371, 373], [443, 445], [129, 130], [63, 65]];
+  const hardCap0 = api.state.settings.factors.hardCap;
+  const bad = [];
+  for (let b = 0; b < 15; b++) {
+    const picks = [], used = new Set();
+    const N = 9 + Math.floor(rnd() * 3);
+    for (const sp of pairs[Math.floor(rnd() * pairs.length)]) { used.add(sp); picks.push({ species: sp, shiny: picks.length === 0 }); }
+    while (picks.length < N) {
+      const sp = rnd() < 0.4 ? megaBases[Math.floor(rnd() * megaBases.length)] : pool[Math.floor(rnd() * pool.length)];
+      if (used.has(sp)) continue; used.add(sp); picks.push({ species: sp, shiny: rnd() < 0.2 });
+    }
+    api.state.box = picks.map((x, i) => ({ id: i + 1, species: x.species, form: null,
+      avail: (api.FORMS_BY_BASE.get(x.species) || []).filter(f => f.kind === 'mega').map(f => f.id).slice(0, 1), availBase: true,
+      pinned: false, excluded: false, level: 5 + Math.floor(rnd() * 30), nature: null, ability: null, shiny: x.shiny, alpha: false, ivs: null, evs: null, srcKey: null }));
+    for (const e of api.state.box) api.migrateEntry(e);
+    api.state.settings.factors.hardCap = rnd() < 0.5 ? 1 : 0;
+    const P = api.computeProfiles(), f = api.state.settings.factors, tgt = api.state.settings.levelTarget || 25;
+    const termCap = api.effMaxTerminal(P), enforce = api.state.box.some(e => !P.get(e.id).termCountable);
+    const maxAtCap = f.maxAtCap != null ? f.maxAtCap : 2;
+    const legal = t => {
+      let mega = 0, term = 0, atCap = 0, w = 0, tr = 0;
+      for (const x of t) {
+        if (api.setsWeatherAbility(x.e, x.form) && ++w > 1) return false;
+        if (api.setsTerrainAbility(x.e, x.form) && ++tr > 1) return false;
+        if (P.get(x.e.id).variantFor(x.form).isMega && ++mega > 1) return false;
+        if (enforce && P.get(x.e.id).termCountable && ++term > termCap) return false;
+        const lv = api.levelOf(x.e);
+        if (f.hardCap && lv != null) { if (lv > tgt) return false; if (lv === tgt && ++atCap > maxAtCap) return false; }
+      }
+      return new Set(t.map(x => api.identKeyOf(x.e, x.form))).size === t.length;
+    };
+    let best = -Infinity;
+    const pick = [], ents = api.state.box;
+    const rec = start => {
+      if (pick.length === 6) { if (legal(pick)) { const sc = api.scoreTeam(pick, P).total; if (sc > best) best = sc; } return; }
+      for (let i = start; i < ents.length; i++) for (const v of P.get(ents[i].id).variants) { pick.push({ e: ents[i], form: v.form }); rec(i + 1); pick.pop(); }
+    };
+    rec(0);
+    const ex = api.searchExactTeams({ nodeBudget: 1e10, deadline: Infinity });
+    const got = ex ? ex.best.score.total : -Infinity;
+    if (Math.abs(got - best) > 1e-6) bad.push([b, best, got]);
+  }
+  api.state.settings.factors.hardCap = hardCap0;
+  api.state.box = [];
+  ok('exact search = brute force on 15 random boxes', bad.length === 0, bad);
 }
 console.log('--- parallel plumbing ---');
 {
