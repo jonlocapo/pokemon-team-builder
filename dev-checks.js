@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility, identKeyOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility, identKeyOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -517,6 +517,40 @@ console.log('--- speed abilities follow the holder, whatever it is (randomizer-s
   ok('Quick Draw on Wurmple: 30% at 255, 70% its own Speed', spe(265, 'quick-draw') === Math.round(0.3 * 255 + 0.7 * spe(265, null)), spe(265, 'quick-draw'));
   ok('Quick Draw on Talonflame gains less than on Wurmple', spe(663, 'quick-draw') / spe(663, null) < spe(265, 'quick-draw') / spe(265, null));
   ok('Quick Feet has no effect', spe(265, 'quick-feet') === spe(265, null));
+}
+console.log('--- a lower copy of a non-splitting species is outclassed ---');
+{
+  const saved = api.state.box, savedT = api.state.settings.levelTarget, savedCap = api.state.settings.factors.hardCap;
+  let nid = 9000;
+  const mon = (sp, lv, extra) => Object.assign({ id: nid++, species: sp, form: null, ability: null, level: lv, nature: null, ivs: null, evs: null, shiny: false, alpha: false, avail: [], availBase: true, pinned: false, excluded: false }, extra || {});
+  api.state.settings.levelTarget = 48;
+  const hi = mon(125, 48), lo = mon(125, 37);                     // Electabuzz x2 (one path: Electivire)
+  const evHi = mon(133, 48), evLo = mon(133, 30);                 // Eevee x2 (splits 8 ways)
+  const pin = mon(125, 20, { pinned: true });
+  const shLo = mon(125, 30, { shiny: true });
+  api.state.box = [hi, lo, evHi, evLo, pin, shLo];
+  let oc = api.outclassedCopies();
+  ok('Lv37 Electabuzz is outclassed by the Lv48 one', oc.get(lo.id) === hi, [...oc.keys()]);
+  ok('the Lv48 Electabuzz stays', !oc.has(hi.id));
+  ok('a lower Eevee stays (its line splits)', !oc.has(evLo.id));
+  ok('a pinned lower copy stays', !oc.has(pin.id));
+  ok('a shiny lower copy stays next to a plain higher one', !oc.has(shLo.id));
+  api.state.box = [hi, lo, mon(125, 30, { ability: 'vital-spirit' })];
+  oc = api.outclassedCopies();
+  ok('a lower copy with a different ability stays', oc.size === 1 && oc.has(lo.id), [...oc.keys()]);
+  api.state.box = [mon(125, 48, { nature: 'modest' }), mon(125, 37, { nature: 'adamant' }), mon(125, 38, { nature: 'adamant' }), mon(125, 37, { nature: 'modest' })];
+  oc = api.outclassedCopies();
+  ok('an 11-level lead outweighs a worse nature', oc.has(api.state.box[1].id));
+  ok('a 1-level lead does not outweigh a nature (Lv38 Adamant vs Lv37 Modest stays both ways)', !oc.has(api.state.box[3].id) || oc.get(api.state.box[3].id) === api.state.box[0], [...oc].map(([k, v]) => k + '<-' + v.level));
+  api.state.settings.levelTarget = 40; api.state.settings.factors.hardCap = true;
+  api.state.box = [hi, lo];
+  ok('an over-cap higher copy outclasses nothing under the hard cap', api.outclassedCopies().size === 0);
+  api.state.box = [mon(125, 48), mon(125, 37), ...Array.from({ length: 10 }, (_, i) => mon(1 + i * 3, 30 + i))];
+  const loId = api.state.box[1].id;
+  api.state.settings.levelTarget = 48; api.state.settings.factors.hardCap = savedCap;
+  const teams = api.searchTeams();
+  ok('the search never picks the outclassed copy', teams.length && teams.every(t => t.team.every(x => x.e.id !== loId)));
+  api.state.box = saved; api.state.settings.levelTarget = savedT; api.state.settings.factors.hardCap = savedCap;
 }
 console.log('--- a pre-evo generalises only when it has no regional form ---');
 {

@@ -2073,9 +2073,57 @@ function scoreTeam(team, profiles) {
 // browser between slices so typing/clicking stays responsive.
 function driveSync(it) { let r = it.next(); while (!r.done) r = it.next(); return r.value; }
 function searchTeamsHeuristic(budgetOpts) { return driveSync(searchTeamsHeuristicGen(budgetOpts)); }
+// OUTCLASSED COPIES: two copies of one species can never share a team (identKey), so
+// a lower-levelled copy only competes for the same slot. When another copy is higher,
+// pickable, on a line that cannot split, and no worse in anything else (ability, ticked
+// forms, evolution options, every stat, shiny/alpha), the lower copy has no reason to
+// be used and is left out of the search. Returns id -> the copy that outclasses it.
+function outclassedCopies() {
+  const f = state.settings.factors || {};
+  const T = state.settings.levelTarget || 25;
+  const maxAtCapN = f.maxAtCap != null ? f.maxAtCap : 2;
+  const noSplit = e => {
+    let kids = evoChildrenOfEntry(e);
+    for (let guard = 0; guard < 10; guard++) {
+      if (kids.length > 1) return false;
+      if (!kids.length) return true;
+      kids = evoChildrenOf(kids[0], formVariantOfId(kids[0]));
+    }
+    return true;
+  };
+  const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+  // real stats at the copy's own level (unknown IVs read as 15, unknown EVs as 0), so a
+  // big level lead outweighs a nature, and a small one may not
+  const AVG_IVS = [15, 15, 15, 15, 15, 15], NO_EVS = [0, 0, 0, 0, 0, 0];
+  const statsAtLevel = e => realStatsOf(Object.assign({}, e, { level: levelOf(e), ivs: e.ivs || AVG_IVS, evs: e.evs || NO_EVS }), e.form);
+  const groups = new Map();
+  for (const e of state.box) {
+    if (e.excluded || typeof levelOf(e) !== 'number') continue;
+    const k = e.species + '|' + (e.form || '');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(e);
+  }
+  const out = new Map();
+  for (const g of groups.values()) {
+    if (g.length < 2 || !noSplit(g[0])) continue;
+    for (const lo of g) {
+      if (lo.pinned) continue;
+      const loStats = statsAtLevel(lo);
+      const by = g.find(hi => hi !== lo && levelOf(hi) > levelOf(lo)
+        && (hi.pinned || !f.hardCap || levelOf(hi) < T || (levelOf(hi) === T && maxAtCapN > 0))
+        && abilityKeyFor(hi, hi.form) === abilityKeyFor(lo, lo.form)
+        && same(hi.evoOverride, lo.evoOverride) && same(hi.avail, lo.avail) && !!hi.availBase === !!lo.availBase
+        && (!lo.shiny || hi.shiny) && (!lo.alpha || hi.alpha)
+        && statsAtLevel(hi).every((v, i) => v >= loStats[i]));
+      if (by) out.set(lo.id, by);
+    }
+  }
+  return out;
+}
 function* searchTeamsHeuristicGen(budgetOpts) {
   const budget = budgetOpts || {};
-  const box = state.box.filter(e => !e.excluded), n = box.length;
+  const outclassed = outclassedCopies();
+  const box = state.box.filter(e => !e.excluded && !outclassed.has(e.id)), n = box.length;
   if (n === 0) return [];
   const profiles = computeProfiles();
   const megaIn = team => team.reduce((c, t) => c + (profiles.get(t.e.id).variantFor(t.form).isMega ? 1 : 0), 0);
@@ -2585,7 +2633,8 @@ function searchExactTeams(opts) {
   const o = opts || {};
   const nodeBudget = o.nodeBudget != null ? o.nodeBudget : 400000;
   const deadline = o.deadline || Infinity;
-  const box = state.box.filter(e => !e.excluded);
+  const outclassed = outclassedCopies();
+  const box = state.box.filter(e => !e.excluded && !outclassed.has(e.id));
   const n = box.length;
   if (n <= 6) return null;                       // small-box path is already exact
   const profiles = computeProfiles();
@@ -2854,7 +2903,8 @@ function* bestSwapsGen(team, profiles) {
     if (team[slot].e.pinned) continue;
     const rest = team.filter((_, si) => si !== slot);
     const restIds = new Set(rest.map(t => t.e.id));
-    const cands = state.box.filter(e => !e.excluded && !restIds.has(e.id)).slice()
+    const outclassed = outclassedCopies();
+    const cands = state.box.filter(e => !e.excluded && !outclassed.has(e.id) && !restIds.has(e.id)).slice()
       .sort((a, b) => profiles.get(b.id).bestVariant.monScore - profiles.get(a.id).bestVariant.monScore).slice(0, 30);
     let bst = null;
     for (const e of cands) {
@@ -3109,7 +3159,8 @@ function* searchTeamsGen(opts) {
   const fast = !!(opts && opts.fast);
   const deadlineMs = (opts && opts.deadlineMs) || (fast ? 120 : null);
   // small pools: exact first — provably optimal and usually FASTER than sampling
-  const nEnt = state.box.filter(e => !e.excluded).length;
+  const outclassed = outclassedCopies();
+  const nEnt = state.box.filter(e => !e.excluded && !outclassed.has(e.id)).length;
   // Layout of the returned list: the best team (polished with its best single-slot swap),
   // then those complements (close, switchable variants of the winner), then genuinely
   // different compositions. Works whichever stage produced the leader.
@@ -3376,6 +3427,7 @@ function renderMonCard(e, p) {
   if (e.shiny) chips.appendChild(shinyIcon('Shiny — priority ×' + (state.settings.factors.shiny || 1.1)));
   if (e.alpha) chips.appendChild(alphaIcon('Alpha — priority ×' + (state.settings.factors.alpha || 1.1)));
   if (e.excluded) chips.appendChild(el('span', 'tag excl', 'EXCLUDED'));
+  else { const by = outclassedCopies().get(e.id); if (by) { const tg = el('span', 'tag excl', 'OUTCLASSED'); tg.title = 'Another copy at Lv' + levelOf(by) + ' is better in every way, so this one is left out of team building'; chips.appendChild(tg); } }
   const T = state.settings.levelTarget || 25;
   if (p.atCap) chips.appendChild(el('span', 'tag atcap', (typeof e.level === 'number' && e.level > T) ? 'OVER CAP' : 'AT CAP'));
   else chips.appendChild(el('span', 'tag behind', e.level == null ? 'NO LEVEL' : 'BEHIND'));
@@ -5320,7 +5372,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v118'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v119'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
