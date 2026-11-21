@@ -507,6 +507,17 @@ console.log('--- omniboost is per-stat; overall hits the rating directly ---');
   const g = api.ABILITY_DEFS['neutralizing-gas'], c = api.ABILITY_DEFS['clear-body'];
   ok('omniboost and overall are distinct fields', !!g.omniboost && !g.overall && !!c.overall && !c.omniboost, [g, c]);
 }
+console.log('--- speed abilities follow the holder, whatever it is (randomizer-safe) ---');
+{
+  const mon = (sp, ab) => ({ id: 7, species: sp, form: null, ability: ab, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, avail: [], availBase: true, pinned: false, excluded: false });
+  const spe = (sp, ab) => api.effectiveStats(mon(sp, ab))[5];
+  // Wurmple (265): bug, base Spe 20. Talonflame (663): fire/flying, base Spe 126.
+  ok('Gale Wings on a non-Flying holder (Wurmple) is x1.2', spe(265, 'gale-wings') === Math.round(spe(265, null) * 1.2), [spe(265, null), spe(265, 'gale-wings')]);
+  ok('Gale Wings on a Flying holder (Talonflame) is x1.3', spe(663, 'gale-wings') === Math.round(spe(663, null) * 1.3), [spe(663, null), spe(663, 'gale-wings')]);
+  ok('Quick Draw on Wurmple: 30% at 255, 70% its own Speed', spe(265, 'quick-draw') === Math.round(0.3 * 255 + 0.7 * spe(265, null)), spe(265, 'quick-draw'));
+  ok('Quick Draw on Talonflame gains less than on Wurmple', spe(663, 'quick-draw') / spe(663, null) < spe(265, 'quick-draw') / spe(265, null));
+  ok('Quick Feet has no effect', spe(265, 'quick-feet') === spe(265, null));
+}
 console.log('--- a pre-evo generalises only when it has no regional form ---');
 {
   const c = id => api.evoChildrenOf(id, '');
