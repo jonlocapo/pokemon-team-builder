@@ -518,6 +518,15 @@ console.log('--- speed abilities follow the holder, whatever it is (randomizer-s
   ok('Quick Draw on Talonflame gains less than on Wurmple', spe(663, 'quick-draw') / spe(663, null) < spe(265, 'quick-draw') / spe(265, null));
   ok('Quick Feet has no effect', spe(265, 'quick-feet') === spe(265, null));
 }
+console.log('--- stat-doubling abilities double the stat exactly ---');
+{
+  const mon = (sp, ab) => ({ id: 7, species: sp, form: null, ability: ab, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, avail: [], availBase: true, pinned: false, excluded: false });
+  const rated = b => 2 * b + 36;   // how the ratings read a base stat
+  for (const [sp, ab, i] of [[184, 'huge-power', 1], [308, 'pure-power', 1], [121, 'huge-power', 1], [53, 'fur-coat', 2], [737, 'ice-scales', 4], [759, 'fluffy', 2]]) {
+    const b = api.effectiveStats(mon(sp, null))[i], d = api.effectiveStats(mon(sp, ab))[i];
+    ok(ab + ' on #' + sp + ' doubles the rated stat', rated(d) === 2 * rated(b), [b, d]);
+  }
+}
 console.log('--- a lower copy of a non-splitting species is outclassed ---');
 {
   const saved = api.state.box, savedT = api.state.settings.levelTarget, savedCap = api.state.settings.factors.hardCap;
