@@ -889,6 +889,27 @@ function migrateEntry(e) {
     const own = e.evoOverride.filter(t => t !== e.species && t !== e.form && reach.has(t));
     e.evoOverride = own.length ? own : null;
   }
+  // one-time repair (v125): ticking a mask/mega used to copy that form's ability into the
+  // entry's own field, which the base variant reads (Teal Ogerpon with Cornerstone's
+  // Sturdy). Put the base species' ability back when the field holds a ticked form's
+  // ability that the base species does not have. Once only, so a randomizer's pick stays.
+  if (!e.abilityHealed) {
+    const strip = a => (a || '').replace(/^H:/, '');
+    const f0 = formOf(e);
+    if (e.ability && !isSeparateForm(f0)) {
+      const baseAbs = (speciesOf(e) && speciesOf(e).abilities || []).map(strip);
+      const formAbs = (FORMS_BY_BASE.get(e.species) || []).filter(fm => !isSeparateForm(fm)).flatMap(fm => fm.abilities || []).map(strip);
+      if (!baseAbs.includes(strip(e.ability)) && formAbs.includes(strip(e.ability))) e.ability = (speciesOf(e).abilities || [])[0] || null;
+    }
+    // the mirror case: a regional form never read the field before, so it may still hold
+    // the base species' ability (Flash Fire on an Alolan Ninetales)
+    if (e.ability && isSeparateForm(f0)) {
+      const own = (f0.abilities || []).map(strip);
+      const baseAbs = (speciesOf(e) && speciesOf(e).abilities || []).map(strip);
+      if (!own.includes(strip(e.ability)) && baseAbs.includes(strip(e.ability))) e.ability = (f0.abilities || [])[0] || null;
+    }
+    e.abilityHealed = true;
+  }
   // one-time cleanup: imported IVs/EVs are not stored (entries use base-scale
   // stats; the save stays the source of truth and re-derives them on re-import)
   e.ivs = null; e.evs = null;
@@ -995,6 +1016,10 @@ function statsOf(entry, form) {
   return speciesOf(entry).stats;
 }
 function abilitiesOf(entry, form) { const f = formsFromArg(entry, form); return f ? f.abilities : speciesOf(entry).abilities; }
+// The abilities the entry's own ability field chooses from: a separate form's when it is
+// one (an Alolan Ninetales), else the base species' — ticked megas and item forms carry
+// their own fixed abilities and never read the field.
+function abilityChoicesOf(entry) { return abilitiesOf(entry, isSeparateForm(formOf(entry)) ? undefined : BASE_FORM); }
 function dispName(entry, form) { const f = formsFromArg(entry, form); return f ? f.label : speciesOf(entry).name; }
 function isMegaFormId(formId) { const fm = formId ? FORM_BY_ID.get(formId) : null; return !!fm && fm.kind === 'mega'; }
 const BASE_FORM = Symbol('force-base-form');
@@ -1231,6 +1256,9 @@ function abilityKeyFor(entry, form) {
   // a mega must not fall back to its dex ability when the player chose none
   if (!entry || !entry.ability) return '';
   const f = formsFromArg(entry, form);
+  // a separate form (regional, starter, fixed) IS this Pokémon: the dropdown lists that
+  // form's abilities, so the pick is its ability (Alolan Ninetales with Snow Warning)
+  if (f && f.id === entry.form && isSeparateForm(f)) return entry.ability.replace(/^H:/, '');
   if (f && f.abilities && f.abilities.length) {
     const ov = entry.formAbilities && entry.formAbilities[f.id];
     return (ov || f.abilities[0] || '').replace(/^H:/, '');
@@ -3449,8 +3477,10 @@ function renderMonCard(e, p) {
   if (p.evoStatus === 'terminal') chips.appendChild(el('span', 'tag term', 'DONE EVOLVING'));
   if (e.nature) chips.appendChild(el('span', 'tag nat', e.nature));
   if (e.ability) {
-    const ablChip = el('span', 'tag abl', prettyAbility(e.ability));
-    const ablDef = ABILITY_DEFS[(e.ability || '').replace(/^H:/, '')];
+    // the ability the card's current form runs with (a mask or regional form has its own)
+    const ablKey = abilityKeyFor(e);
+    const ablChip = el('span', 'tag abl', prettyAbility(ablKey));
+    const ablDef = ABILITY_DEFS[ablKey];
     if (ablDef) {
       const bits = [];
       if (ablDef.atkFn) bits.push('Atk ×2');
@@ -3778,7 +3808,7 @@ function evolveEntry(id) {
     const f = FORM_BY_ID.get(k);
     if (f) { e.species = f.baseId; e.form = k; }
     else { e.species = k; e.form = null; }
-    const avail = abilitiesOf(e);
+    const avail = abilityChoicesOf(e);
     if (e.ability && !avail.includes(e.ability)) e.ability = avail[0] || null;
     // drop form ticks that belonged to the old species (a Hisuian Sneasel must not
     // leave a Sneasel-Hisui variant on its Sneasler), keep the ones that still apply
@@ -3838,8 +3868,6 @@ function entryEditorFields(body, entry, after) {
         if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = (e.availBase !== false) ? null : [...availSet][0] || null; }
         else { availSet.add(fid); if (!isMegaFormId(fid)) e.form = fid; }
         e.avail = [...availSet];
-        const formAbil = fid && !isMegaFormId(fid) ? abilitiesOf(e, fid) : null;
-        if (formAbil && e.ability && !formAbil.includes(e.ability)) e.ability = formAbil[0] || null;
         after(e);
       };
       return c;
@@ -3902,7 +3930,7 @@ function entryEditorFields(body, entry, after) {
   const none = document.createElement('option');
   none.value = ''; none.textContent = '— none —';
   asel.appendChild(none);
-  const avail = abilitiesOf(e);
+  const avail = abilityChoicesOf(e);
   const realAbils = avail.filter(a => !a.startsWith('H:'));
   const hiddenAbils = avail.filter(a => a.startsWith('H:'));
   if (realAbils.length) {
@@ -4027,7 +4055,7 @@ function openEdit(id, branches) {
         const f2 = FORM_BY_ID.get(b.k);
         if (f2) { ee.species = f2.baseId; ee.form = b.k; }
         else { ee.species = b.k; ee.form = null; }
-        const avail = abilitiesOf(ee);
+        const avail = abilityChoicesOf(ee);
         if (ee.ability && !avail.includes(ee.ability)) ee.ability = avail[0] || null;
         normalizeForms(ee);
         save(); renderAll(); openEdit(ee.id);
@@ -4325,8 +4353,8 @@ function renderPendingAdd() {
     for (const a of arr) { const o = document.createElement('option'); o.value = a; o.textContent = prettyAbility(a) + abilityNote(a); g.appendChild(o); }
     aSel.appendChild(g);
   };
-  addGroup('Regular', sp ? abilitiesOf(e).filter(a => !a.startsWith('H:')) : []);
-  addGroup('Hidden', sp ? abilitiesOf(e).filter(a => a.startsWith('H:')) : []);
+  addGroup('Regular', sp ? abilityChoicesOf(e).filter(a => !a.startsWith('H:')) : []);
+  addGroup('Hidden', sp ? abilityChoicesOf(e).filter(a => a.startsWith('H:')) : []);
   addGroup('Custom', Object.keys(ABILITY_DEFS));
   aSel.value = e.ability || '';
   aSel.onchange = () => { e.ability = aSel.value || null; upd(); };
@@ -5212,7 +5240,7 @@ function applySavUpdate(e, m) {
   if (m.shiny != null) e.shiny = !!m.shiny;
   if (evolved) {
     e.avail = e.form ? [e.form] : [];
-    const availAb = abilitiesOf(e);
+    const availAb = abilityChoicesOf(e);
     if (e.ability && !availAb.includes(e.ability)) e.ability = availAb[0] || null;
   }
 }
@@ -5378,7 +5406,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v124'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v125'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

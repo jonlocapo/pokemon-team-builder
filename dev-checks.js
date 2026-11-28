@@ -561,6 +561,25 @@ console.log('--- a lower copy of a non-splitting species is outclassed ---');
   ok('the search never picks the outclassed copy', teams.length && teams.every(t => t.team.every(x => x.e.id !== loId)));
   api.state.box = saved; api.state.settings.levelTarget = savedT; api.state.settings.factors.hardCap = savedCap;
 }
+console.log('--- abilities: forms keep theirs, the base keeps its own, regionals use the pick ---');
+{
+  const mk = (sp, form, ability, extra) => Object.assign({ id: 77, species: sp, form, avail: form ? [form] : [], availBase: true, ability, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, pinned: false, excluded: false }, extra || {});
+  // Ogerpon: Teal (base) is Defiant, the Cornerstone Mask (10275) is Sturdy (HP x1.1)
+  const og = api.migrateEntry(mk(1017, 10275, 'sturdy'));
+  ok('an old save with Cornerstone\'s Sturdy on the entry is healed to Defiant', og.ability === 'defiant', og.ability);
+  const plainHp = api.effectiveStats(mk(1017, null, 'defiant', { abilityHealed: true }), null)[0];
+  ok('Teal Ogerpon does not get Sturdy', api.effectiveStats(og, null)[0] === plainHp, [api.effectiveStats(og, null)[0], plainHp]);
+  ok('the Cornerstone variant still gets Sturdy', api.effectiveStats(og, 10275)[0] === Math.round(plainHp * 1.1), api.effectiveStats(og, 10275)[0]);
+  const rnd = api.migrateEntry(mk(1017, null, 'sturdy', { abilityHealed: true }));
+  ok('the repair runs once: a later Sturdy pick (randomizer) stays', rnd.ability === 'sturdy', rnd.ability);
+  // Alolan Ninetales (10104): Snow Cloak / H:Snow Warning
+  const nin = api.migrateEntry(mk(38, 10104, 'H:snow-warning'));
+  ok('Alolan Ninetales with Snow Warning sets snow', api.setsWeatherAbility(nin, nin.form) === true);
+  const nin2 = api.migrateEntry(mk(38, 10104, 'flash-fire'));
+  ok('a stale base ability on a regional form is healed to the form\'s own', nin2.ability === 'snow-cloak', nin2.ability);
+  const clef = api.migrateEntry(mk(36, null, 'magic-guard', { avail: [10278] }));
+  ok('a mega still uses its own ability, the base keeps the pick', !!clef && clef.ability === 'magic-guard');
+}
 console.log('--- a pre-evo generalises only when it has no regional form ---');
 {
   const c = id => api.evoChildrenOf(id, '');
