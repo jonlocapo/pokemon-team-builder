@@ -1712,7 +1712,7 @@ function computeProfiles() {
       const overallMult = ovAb && ovAb.overall ? ovAb.overall : 1;
       v.potential = pot;
       v.methodCode = mf.code;
-      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * overallMult;
+      v.monScore = ((v.baseScore + 2.5 * v.typeScore) * shinyMult * alphaMult + (f.potential != null ? f.potential : 3) * potDelta) * evoFactor * overallMult;
       v.role = classifyRole(v);
     }
     // Team-conditional field: a field bonus only applies when a setter is actually ON the
@@ -1731,7 +1731,7 @@ function computeProfiles() {
         const ov = ovAb2 && ovAb2.overall ? ovAb2.overall : 1;
         av.potential = pot;
         av.methodCode = mf.code;
-        av.monScore = ((av.baseScore + 2.5 * av.typeScore) * shinyMult * alphaMult + (f.potential || 3) * potDelta) * evoFactor * ov;
+        av.monScore = ((av.baseScore + 2.5 * av.typeScore) * shinyMult * alphaMult + (f.potential != null ? f.potential : 3) * potDelta) * evoFactor * ov;
         av.role = classifyRole(av);
         v.ctx[key] = av;
       }
@@ -2954,13 +2954,14 @@ let searchSigCache = null, searchResultsCache = null;
 
 // ── one-shot "strongest" pick ──────────────────────────────────────────────
 // A secret switch at the bottom of the team list: one run with the team rules
-// switched off — no level fit, no typing balance/quality, no caps, no pins. Raw power
-// and damage output only, for when you just need to beat a gym leader.
+// switched off — no level fit, no typing balance, no caps (manual or auto evolved cap), no
+// credit for future evolutions, no pins. Raw power, damage
+// output and each member's own typing (your weight), for when you just need to beat a gym leader.
 let strongest = null;   // { sig, teams }
 const STRONGEST_PROFILE = {
-  weights: { stats: 100, statBalance: 0, typing: 0, typeBalance: 0, offense: 55, capEvo: 0 },
+  weights: { stats: 100, statBalance: 0, typeBalance: 0, offense: 55, capEvo: 0 },   // typing keeps your weight
   factors: {
-    hardCap: 0, maxAtCap: 6, maxTerminal: 6, tail: 0, overFine: 0,
+    hardCap: 0, maxAtCap: 6, maxTerminal: 6, maxTermAuto: 0, tail: 0, overFine: 0, potential: 0,
     typeOverlap: 0, weakStack: 0, speciesDup: 0, lineDup: 0,
     archetype: 0, redundancy: 0, fit: 0, terminal: 1, evoBoost: 1,
   },
@@ -3624,7 +3625,7 @@ function renderTeamCard(r, rank, isChosen, isStrongest) {
   head.appendChild(el('span', 'team-rank' + (rank === 0 ? '' : ' alt'), isStrongest ? '\u2726 STRONGEST' : (isChosen ? 'CHOSEN TEAM' : (rank === 0 ? '★ BEST' : 'ALT ' + (rank + 1)))));
   head.appendChild(el('span', 'team-score', 'score ' + r.score.total.toFixed(1)));
   if (isStrongest) {
-    const note = el('span', 'hint', 'raw power only — no fit, typing, caps or pins');
+    const note = el('span', 'hint', 'raw power and typing — no fit, caps or pins');
     head.appendChild(note);
     const off = el('button', 'sec sm', '\u00d7');
     off.title = 'Hide this one-shot result';
@@ -3648,7 +3649,8 @@ function renderTeamCard(r, rank, isChosen, isStrongest) {
     };
     head.appendChild(use);
   }
-  const w = state.settings.weights;
+  // the Strongest card shows the weights its search used, not the tab's own
+  const w = isStrongest ? Object.assign({}, state.settings.weights, STRONGEST_PROFILE.weights) : state.settings.weights;
   const partBars = el('div', 'team-scores');
   const labels = [
     ['stats', 'Base stats'], ['statBalance', 'Stat balance'], ['typing', 'Typing quality'],
@@ -5377,7 +5379,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v122'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v123'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
