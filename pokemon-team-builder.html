@@ -2954,15 +2954,14 @@ let searchSigCache = null, searchResultsCache = null;
 
 // ── one-shot "strongest" pick ──────────────────────────────────────────────
 // A secret switch at the bottom of the team list: one run with the team rules
-// switched off — no level fit, no typing balance, no caps (manual or auto evolved cap), no
-// credit for future evolutions, no pins. Raw power, damage
-// output and each member's own typing (your weight), for when you just need to beat a gym leader.
+// switched off — no level fit, no caps (manual or auto evolved cap), no credit for future
+// evolutions, no pins. Raw power, damage output and typing (quality and balance at your
+// weights), for when you just need to beat a gym leader.
 let strongest = null;   // { sig, teams }
 const STRONGEST_PROFILE = {
-  weights: { stats: 100, statBalance: 0, typeBalance: 0, offense: 55, capEvo: 0 },   // typing keeps your weight
+  weights: { stats: 100, statBalance: 0, offense: 55, capEvo: 0 },   // typing quality and balance keep your weights
   factors: {
     hardCap: 0, maxAtCap: 6, maxTerminal: 6, maxTermAuto: 0, tail: 0, overFine: 0, potential: 0,
-    typeOverlap: 0, weakStack: 0, speciesDup: 0, lineDup: 0,
     archetype: 0, redundancy: 0, fit: 0, terminal: 1, evoBoost: 1,
   },
 };
@@ -5379,7 +5378,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v123'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v124'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
