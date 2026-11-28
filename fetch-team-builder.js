@@ -99,7 +99,7 @@ const FORM_KIND = {
   'appliance': 'Rotom appliances',
   'item': 'Item/location forms (Deoxys, Giratina, Shaymin, Kyurem, Necrozma, Hoopa, Therians, Origins, Crowned, Calyrex riders, Ogerpon masks, Primals)',
   'misc': 'Misc forms (Wishiwashi, Minior, Palafin, Oricorio, Eiscue, Darmanitan, Zygarde, Castform, Silvally, Ash-Greninja, Ursaluna-Bloodmoon, Meloetta, Aegislash, Terapagos)',
-  'fixed': 'Fixed forms (Wormadam, Basculin, Pumpkaboo, Gourgeist, Floette, Rockruff, Lycanroc, Toxtricity, Urshifu, Squawkabilly, Gimmighoul)',
+  'fixed': 'Fixed forms (Wormadam, Basculin, Pumpkaboo, Gourgeist, Floette, Rockruff, Lycanroc, Toxtricity, Urshifu, Squawkabilly, Gimmighoul, Ash-Greninja)',
 };
 // Forms an individual is born or evolves into and keeps for good: separate Pokémon in the
 // builder, like the regional forms. Forms identical to the base in types, stats and
@@ -109,7 +109,11 @@ const FIXED_FORMS = [
   'pumpkaboo-small', 'pumpkaboo-large', 'pumpkaboo-super', 'gourgeist-small', 'gourgeist-large', 'gourgeist-super',
   'floette-eternal', 'rockruff-own-tempo', 'lycanroc-midnight', 'lycanroc-dusk', 'toxtricity-low-key',
   'urshifu-rapid-strike', 'squawkabilly-yellow-plumage', 'squawkabilly-white-plumage', 'gimmighoul-roaming',
+  // Battle Bond Greninja: its own Pokémon, born that way, with plain Greninja stats (BASE_STAT_FORMS)
+  'greninja-ash',
 ];
+// forms that keep their base species' stats (PokeAPI lists the transformed ones)
+const BASE_STAT_FORMS = new Set(['greninja-ash']);
 const CURATED_FORM_NAMES = new Set([
   // rotom
   'rotom-wash', 'rotom-heat', 'rotom-frost', 'rotom-fan', 'rotom-mow',
@@ -126,7 +130,7 @@ const CURATED_FORM_NAMES = new Set([
   'ogerpon-wellspring-mask', 'ogerpon-hearthflame-mask', 'ogerpon-cornerstone-mask',
   'enamorus-therian', 'tauros-paldea-combat-breed', 'tauros-paldea-blaze-breed', 'tauros-paldea-aqua-breed',
   'darmanitan-galar-standard', 'meloetta-pirouette', 'aegislash-blade', 'terapagos-terastal',
-  'greninja-ash', 'castform-sunny', 'castform-rainy', 'castform-snowy',
+  'castform-sunny', 'castform-rainy', 'castform-snowy',
   'silvally-bug', 'silvally-dark', 'silvally-dragon', 'silvally-electric', 'silvally-fairy',
   'silvally-fighting', 'silvally-fire', 'silvally-flying', 'silvally-ghost', 'silvally-grass',
   'silvally-ground', 'silvally-ice', 'silvally-poison', 'silvally-psychic', 'silvally-rock',
@@ -438,7 +442,7 @@ async function main() {
     const kind = formKindOf(formName);
     const variant = formVariant(formName);
     formMeta.push({ id: pokeId, baseId, kind, variant, label, name: formName });
-    forms.push({ id: pokeId, baseId, kind, variant, label, types: p.types, stats: p.stats, abilities: p.abilities });
+    forms.push({ id: pokeId, baseId, kind, variant, label, types: p.types, stats: BASE_STAT_FORMS.has(formName) ? base.stats : p.stats, abilities: p.abilities });
   }
 
   // evolution maps per base species, variant-aware

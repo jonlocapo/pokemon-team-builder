@@ -297,7 +297,7 @@ console.log('--- fixed forms, regional fixes, item and battle forms ---');
   const items = { 641: 10019, 642: 10020, 645: 10021, 905: 10249, 483: 10245, 484: 10246, 888: 10188, 889: 10189, 800: 10155, 382: 10077, 383: 10078, 1017: 10273 };
   ok('item forms (Therians, Origins, Crowned, Dusk Mane, Primals, masks) are tickable', Object.entries(items).every(([sid, fid]) => api.tickableFormsOf(Number(sid)).some(f => f.id === fid && f.kind === 'item')), Object.entries(items).filter(([sid, fid]) => !api.tickableFormsOf(Number(sid)).some(f => f.id === fid)));
   ok('both Calyrex riders are tickable', [10193, 10194].every(fid => api.tickableFormsOf(898).some(f => f.id === fid)));
-  ok('battle forms (Meloetta, Aegislash, Minior Core, Terapagos, Ash-Greninja) are tickable', [[648, 10018], [681, 10026], [774, 10136], [1024, 10276], [658, 10117]].every(([sid, fid]) => api.tickableFormsOf(sid).some(f => f.id === fid && f.kind === 'misc')));
+  ok('battle forms (Meloetta, Aegislash, Minior Core, Terapagos) are tickable', [[648, 10018], [681, 10026], [774, 10136], [1024, 10276]].every(([sid, fid]) => api.tickableFormsOf(sid).some(f => f.id === fid && f.kind === 'misc')));
   ok('Primal Groudon sets sun, Primal Kyogre sets rain', api.ABILITY_DEFS['desolate-land'].setsWeather === 'sun' && api.ABILITY_DEFS['primordial-sea'].setsWeather === 'rain' && F(10078).abilities[0] === 'desolate-land');
   ok('new abilities follow their analogues', api.ABILITY_DEFS['as-one-glastrier'].atk === api.ABILITY_DEFS['chilling-neigh'].atk && api.ABILITY_DEFS['as-one-spectrier'].spa === api.ABILITY_DEFS['grim-neigh'].spa && api.ABILITY_DEFS['tera-shell'].hp === api.ABILITY_DEFS['multiscale'].hp);
   const res = api.speciesResolver('expansion');
@@ -579,6 +579,22 @@ console.log('--- abilities: forms keep theirs, the base keeps its own, regionals
   ok('a stale base ability on a regional form is healed to the form\'s own', nin2.ability === 'snow-cloak', nin2.ability);
   const clef = api.migrateEntry(mk(36, null, 'magic-guard', { avail: [10278] }));
   ok('a mega still uses its own ability, the base keeps the pick', !!clef && clef.ability === 'magic-guard');
+}
+console.log('--- Ash-Greninja is its own Pokemon with Greninja stats ---');
+{
+  const mk = (form, avail, ab) => ({ id: 88, species: 658, form, avail, availBase: true, ability: ab, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, pinned: false, excluded: false });
+  const ash = api.FORM_BY_ID.get(10117);
+  ok('Ash-Greninja is a separate form', api.isSeparateForm(ash), ash.kind);
+  ok('it has plain Greninja stats', JSON.stringify(ash.stats) === JSON.stringify(api.SPECIES_BY_ID.get(658).stats), ash.stats);
+  ok('it is not a tick on a Greninja', !api.tickableFormsOf(658).some(f => f.id === 10117));
+  const stale = api.migrateEntry(mk(null, [10117], 'torrent'));
+  ok('an old Ash tick on a Greninja is dropped', !stale.avail.includes(10117), stale.avail);
+  const own = api.migrateEntry(mk(10117, [], 'battle-bond'));
+  api.state.box = [own];
+  ok('an Ash-Greninja entry scores only itself', JSON.stringify(api.computeProfiles().get(88).variants.map(v => v.form)) === JSON.stringify([10117]));
+  ok('Battle Bond gives nothing', JSON.stringify(api.ABILITY_DEFS['battle-bond']) === '{}');
+  ok('Protean and Libero: x1.3 on both sweeps', ['protean', 'libero'].every(a => api.ABILITY_DEFS[a].atk === 1.3 && api.ABILITY_DEFS[a].spa === 1.3));
+  api.state.box = [];
 }
 console.log('--- a pre-evo generalises only when it has no regional form ---');
 {
