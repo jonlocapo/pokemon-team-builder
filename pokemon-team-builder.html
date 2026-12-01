@@ -730,6 +730,22 @@ function isSeparateForm(f) {
 function tickableFormsOf(speciesId) {
   return (FORMS_BY_BASE.get(speciesId) || []).filter(f => !isSeparateForm(f));
 }
+// Forms only one variant can take, and only with one ability: Zen Mode belongs to an
+// Unovan Darmanitan with Zen Mode, Galar Zen to a Galarian one with Zen Mode. Any other
+// tickable form belongs to the base variant (a Galarian Slowbro has no Mega).
+const FORM_GATES = {
+  10017: { variant: '', ability: 'zen-mode' },
+  10178: { variant: 'galar', ability: 'zen-mode' },
+};
+function formFitsEntry(e, f) {
+  const g = FORM_GATES[f.id] || {};
+  const own = e.form ? FORM_BY_ID.get(e.form) : null;
+  const variant = own && isSeparateForm(own) ? own.variant : '';
+  return variant === (g.variant || '') && (!g.ability || (e.ability || '').replace(/^H:/, '') === g.ability);
+}
+function tickableFormsFor(e) {
+  return tickableFormsOf(e.species).filter(f => formFitsEntry(e, f));
+}
 // official Mega Evolution symbol (Bulbapedia archive, 56x74 PNG) inlined to keep the app single-file
 const MEGA_ICON = 'data:image/png;base64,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';
 // Shiny sparkle (Legends Arceus star) and Alpha mark (Legends Arceus alpha icon),
@@ -922,13 +938,15 @@ function migrateEntry(e) {
 // form is one of them (or a regional "caught-as" form), and the mon stays usable as
 // something: with nothing ticked the base is on.
 function normalizeForms(e) {
+  if (e.form != null && !FORM_BY_ID.get(e.form)) e.form = null;
+  const regional = e.form != null && isSeparateForm(FORM_BY_ID.get(e.form));
+  // a gated form the entry no longer qualifies for (ability changed off Zen Mode) goes
+  if (e.form != null && !regional && !formFitsEntry(e, FORM_BY_ID.get(e.form))) e.form = null;
   e.avail = [...new Set((Array.isArray(e.avail) ? e.avail : []).filter(fid => {
     const f = FORM_BY_ID.get(fid);
     // a separate form (regional, fixed) is its own Pokémon: never a tick on another entry
-    return !!(f && f.baseId === e.species && (!isSeparateForm(f) || fid === e.form));
+    return !!(f && f.baseId === e.species && (fid === e.form || (!isSeparateForm(f) && formFitsEntry(e, f))));
   }))];
-  if (e.form != null && !FORM_BY_ID.get(e.form)) e.form = null;
-  const regional = e.form != null && isSeparateForm(FORM_BY_ID.get(e.form));
   if (e.form != null && !regional && !e.avail.includes(e.form)) e.avail.push(e.form);
   if (!regional && !e.avail.length) e.availBase = true;
   return e;
@@ -1262,6 +1280,8 @@ function abilityKeyFor(entry, form) {
   // a separate form (regional, starter, fixed) IS this Pokémon: the dropdown lists that
   // form's abilities, so the pick is its ability (Alolan Ninetales with Snow Warning)
   if (f && f.id === entry.form && isSeparateForm(f)) return entry.ability.replace(/^H:/, '');
+  // a form gated on an ability runs with that ability (Zen Mode, not Sheer Force)
+  if (f && FORM_GATES[f.id] && FORM_GATES[f.id].ability) return FORM_GATES[f.id].ability;
   if (f && f.abilities && f.abilities.length) {
     const ov = entry.formAbilities && entry.formAbilities[f.id];
     return (ov || f.abilities[0] || '').replace(/^H:/, '');
@@ -1573,12 +1593,14 @@ function effMaxTerminal(profiles) {
 // with Kantonian stats/types. Otherwise base + every ticked form are separate
 // candidates (a team never holds two variants of the same individual).
 function variantFormsOf(e) {
-  if (e.form && isSeparateForm(FORM_BY_ID.get(e.form))) return [e.form];
-  const out = e.availBase !== false ? [BASE_FORM] : [];
+  // a regional entry's own form stands in for the base (a Galarian Darmanitan may also
+  // tick Galar Zen)
+  const own = e.form && isSeparateForm(FORM_BY_ID.get(e.form)) ? e.form : BASE_FORM;
+  const out = e.availBase !== false ? [own] : [];
   for (const fid of (Array.isArray(e.avail) ? e.avail : (e.form ? [e.form] : []))) {
-    if (fid != null && FORM_BY_ID.get(fid) && !out.includes(fid)) out.push(fid);
+    if (fid != null && fid !== own && FORM_BY_ID.get(fid) && !out.includes(fid)) out.push(fid);
   }
-  return out.length ? out : [BASE_FORM];
+  return out.length ? out : [own];
 }
 // per-entry profile (depends on box + cap settings) — cached because a single search
 // walks it several times per render
@@ -1624,7 +1646,7 @@ function computeProfiles() {
   // variant (Mega, Rotom-Heat) never replace the base species.
   const boxHas = (o, sid) => {
     if (FORM_BY_ID.has(sid)) return o.form === sid
-      || (!isSeparateForm(FORM_BY_ID.get(o.form)) && Array.isArray(o.avail) && o.avail.includes(sid));
+      || (Array.isArray(o.avail) && o.avail.includes(sid));
     return o.species === sid && (!o.form || formVariantOfId(o.form) === '');
   };
   for (const e of box) {
@@ -3849,7 +3871,7 @@ function entryEditorFields(body, entry, after) {
   const e = entry;
   if (!entry.species || !SPECIES_BY_ID.get(entry.species)) return;
   const regionalNow = e.form && isSeparateForm(FORM_BY_ID.get(e.form));
-  const forms = regionalNow ? [] : tickableFormsOf(e.species);
+  const forms = tickableFormsFor(e);
   if (forms.length) {
     const f = el('div', 'field');
     f.appendChild(el('label', null, 'Forms'));
@@ -3860,7 +3882,7 @@ function entryEditorFields(body, entry, after) {
     const baseChip = el('span', 'chip' + (e.availBase !== false ? ' on' : ''), 'Base');
     baseChip.onclick = () => {
       e.availBase = e.availBase !== false ? false : true;
-      if (e.availBase !== false) e.form = null;
+      if (e.availBase !== false && !regionalNow) e.form = null;
       after(e);
     };
     chipRow.appendChild(baseChip);
@@ -3869,7 +3891,7 @@ function entryEditorFields(body, entry, after) {
       const c = el('span', 'chip' + (on ? ' on' : ''), label);
       c.onclick = () => {
         if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = (e.availBase !== false) ? null : [...availSet][0] || null; }
-        else { availSet.add(fid); if (!isMegaFormId(fid)) e.form = fid; }
+        else { availSet.add(fid); if (!isMegaFormId(fid) && !regionalNow) e.form = fid; }
         e.avail = [...availSet];
         after(e);
       };
@@ -4298,7 +4320,8 @@ function renderPendingAdd() {
   aChip.appendChild(el('span', null, ' Alpha'));
   aChip.onclick = () => { e.alpha = !e.alpha; upd(); };
   chipRow.appendChild(aChip);
-  const forms = (sp && !(e.form && isSeparateForm(FORM_BY_ID.get(e.form)))) ? tickableFormsOf(sp.id) : [];
+  const regionalNow = !!(e.form && isSeparateForm(FORM_BY_ID.get(e.form)));
+  const forms = sp ? tickableFormsFor(e) : [];
   if (forms.length) {
     const availSet = new Set(Array.isArray(e.avail) ? e.avail : []);
     const mkChip = (fid, label) => {
@@ -4306,14 +4329,14 @@ function renderPendingAdd() {
       const c = el('span', 'chip' + (on ? ' on' : ''), label);
       c.onclick = () => {
         if (availSet.has(fid)) { availSet.delete(fid); if (e.form === fid) e.form = (e.availBase !== false) ? null : [...availSet][0] || null; }
-        else { availSet.add(fid); if (!isMegaFormId(fid)) e.form = fid; }
+        else { availSet.add(fid); if (!isMegaFormId(fid) && !regionalNow) e.form = fid; }
         e.avail = [...availSet];
         upd();
       };
       return c;
     };
     const baseChip = el('span', 'chip' + (e.availBase !== false ? ' on' : ''), 'Base');
-    baseChip.onclick = () => { e.availBase = e.availBase !== false ? false : true; if (e.availBase !== false) e.form = null; upd(); };
+    baseChip.onclick = () => { e.availBase = e.availBase !== false ? false : true; if (e.availBase !== false && !regionalNow) e.form = null; upd(); };
     chipRow.appendChild(baseChip);
     for (const fm of forms) chipRow.appendChild(mkChip(fm.id, fm.label));
   }
@@ -4499,7 +4522,7 @@ function openMassEdit() {
     tr.appendChild(tdS);
     // mega tick column: bulk (re)enable/disable this mon's mega form(s)
     const tdM = document.createElement('td');
-    const megaIds = tickableFormsOf(e.species).filter(f => f.kind === 'mega').map(f => f.id);
+    const megaIds = tickableFormsFor(e).filter(f => f.kind === 'mega').map(f => f.id);
     if (!megaIds.length) { tdM.textContent = '—'; tdM.style.color = 'var(--muted)'; }
     else {
       const on = megaIds.some(id => (e.avail || []).includes(id));
@@ -5409,7 +5432,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v126'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v127'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

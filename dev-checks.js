@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility, identKeyOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, tickableFormsFor, variantFormsOf, abilityKeyFor, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility, identKeyOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -752,6 +752,25 @@ console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav i
   ok('species.h mode shows only once a table is loaded', chipTxt2.includes('Gen 3 vanilla') && !chipTxt2.includes('species.h'), chipTxt2);
   api.closeModal();
   api.state.box = [];
+}
+console.log('--- Darmanitan Zen forms: variant + Zen Mode gate ---');
+{
+  const mk = o => Object.assign({ id: 1, species: 555, form: null, avail: [], availBase: true, ability: null, level: 30 }, o);
+  const ids = e => api.tickableFormsFor(e).map(f => f.id).join();
+  ok('Unovan without Zen Mode: no Zen chip', ids(mk({ ability: 'sheer-force' })) === '' && ids(mk({})) === '');
+  ok('Unovan with Zen Mode: Zen Mode only', ids(mk({ ability: 'H:zen-mode' })) === '10017');
+  ok('Galarian without Zen Mode: no chip', ids(mk({ form: 10177, avail: [10177], ability: 'gorilla-tactics' })) === '');
+  const g = api.normalizeForms(mk({ form: 10177, avail: [10177, 10178], ability: 'H:zen-mode' }));
+  ok('Galarian with Zen Mode: Galar Zen only, kept as a tick', ids(g) === '10178' && g.form === 10177 && g.avail.includes(10178), g);
+  ok('Galarian scores as itself and Galar Zen', api.variantFormsOf(g).join() === '10177,10178', api.variantFormsOf(g));
+  ok('Galar Zen runs with Zen Mode', api.abilityKeyFor(g, 10178) === 'zen-mode');
+  g.ability = 'gorilla-tactics'; api.normalizeForms(g);
+  ok('leaving Zen Mode drops the Galar Zen tick', g.avail.join() === '10177' && g.form === 10177, g);
+  const b = api.normalizeForms(mk({ form: 10017, avail: [10017], availBase: false, ability: 'H:zen-mode' }));
+  b.ability = 'sheer-force'; api.normalizeForms(b);
+  ok('leaving Zen Mode drops Zen Mode and turns the base back on', b.form === null && b.avail.length === 0 && b.availBase === true, b);
+  const s = api.normalizeForms(mk({ species: 80, form: 10165, avail: [10165, 10071] }));
+  ok('a Galarian Slowbro drops a stale Mega tick', s.avail.join() === '10165', s.avail);
 }
 console.log('--- old typings (per mon) and the type chart era (per tab) ---');
 {
