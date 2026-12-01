@@ -613,9 +613,12 @@ const ABILITY_DEFS = {
   // weather-dependent abilities: neutral on their own, boosted by WEATHER_BONUSES when the box's setter activates the weather
   'sand-rush':{}, 'slush-rush':{}, 'chlorophyll':{}, 'swift-swim':{}, 'sand-force':{}, 'sand-veil':{},
   'snow-cloak':{}, 'ice-body':{}, 'rain-dish':{}, 'hydration':{}, 'solar-power':{}, 'flower-gift':{}, 'leaf-guard':{},
-  'forecast':{}, 'harvest':{hp:1.15}, 'protosynthesis':{}, 'orichalcum-pulse':{setsWeather:'sun'}, // Gen 9 + Forecast/Harvest/Orichalcum from the weather-affected set
+  'forecast':{}, 'harvest':{hp:1.15}, 'orichalcum-pulse':{setsWeather:'sun'}, // Gen 9 + Forecast/Harvest/Orichalcum from the weather-affected set
+  // Paradox abilities: Booster Energy alone raises the top stat x1.3 (Speed x1.15); sun or
+  // Electric Terrain from the team raises that to x1.5 (Speed x1.3) via the field bonuses
+  'protosynthesis':{topStat:{mult:1.3,speMult:1.15}}, 'quark-drive':{topStat:{mult:1.3,speMult:1.15}},
   // terrain package (mirrors weather): setters + terrain-live abilities
-  'quark-drive':{}, 'surge-surfer':{}, 'electric-surge':{setsTerrain:'electric'}, 'hadron-engine':{setsTerrain:'electric'},
+  'surge-surfer':{}, 'electric-surge':{setsTerrain:'electric'}, 'hadron-engine':{setsTerrain:'electric'},
   // weather setters: activate the box's weather during build time
   'sand-stream':{setsWeather:'sand'}, 'sand-spit':{setsWeather:'sand'}, 'snow-warning':{setsWeather:'snow'},
   'drought':{setsWeather:'sun'}, 'desolate-land':{setsWeather:'sun'}, 'drizzle':{setsWeather:'rain'}, 'primordial-sea':{setsWeather:'rain'},
@@ -5432,7 +5435,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v127'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v128'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();

@@ -772,6 +772,22 @@ console.log('--- Darmanitan Zen forms: variant + Zen Mode gate ---');
   const s = api.normalizeForms(mk({ species: 80, form: 10165, avail: [10165, 10071] }));
   ok('a Galarian Slowbro drops a stale Mega tick', s.avail.join() === '10165', s.avail);
 }
+console.log('--- Protosynthesis / Quark Drive: x1.3 alone, x1.5 with their field ---');
+{
+  const mk = (s, ab) => ({ id: 1, species: s, form: null, avail: [], availBase: true, level: 50, ability: ab });
+  const top = (e, w, t) => api.withField(w, t, () => api.effectiveStats(e));
+  const moon = mk(1005, 'protosynthesis'); // Atk 139 is the top stat
+  ok('Protosynthesis alone: Atk x1.3', top(moon, null, null)[1] === Math.round(139 * 1.3), top(moon, null, null));
+  ok('Protosynthesis in sun: Atk x1.5', top(moon, 'sun', null)[1] === Math.round(139 * 1.5), top(moon, 'sun', null));
+  ok('Protosynthesis ignores Electric Terrain', top(moon, null, 'electric')[1] === Math.round(139 * 1.3));
+  const val = mk(1006, 'quark-drive');     // Atk 130 is the top stat
+  ok('Quark Drive alone: Atk x1.3', top(val, null, null)[1] === Math.round(130 * 1.3));
+  ok('Quark Drive on Electric Terrain: Atk x1.5', top(val, null, 'electric')[1] === Math.round(130 * 1.5));
+  // Speed as the top stat: Iron Bundle (Spe 136 over SpA 124)
+  const bundle = mk(991, 'quark-drive');
+  ok('Quark Drive Speed alone: x1.15', top(bundle, null, null)[5] === Math.round(136 * 1.15), top(bundle, null, null));
+  ok('Quark Drive Speed on terrain: x1.3', top(bundle, null, 'electric')[5] === Math.round(136 * 1.3));
+}
 console.log('--- old typings (per mon) and the type chart era (per tab) ---');
 {
   const mk = (id, sp, extra) => Object.assign({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }, extra || {});
