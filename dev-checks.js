@@ -366,7 +366,8 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   const mkF = (id, sp, shiny, form) => ({ id, species: sp, form: form || null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: !!shiny, alpha: false, ivs: null, evs: null, srcKey: null });
   const status = box => { api.state.box = box; return api.computeProfiles().get(1).evoStatus; };
   ok('Pichu alone keeps evolving', status([mkF(1, 172)]) === 'designated', status([mkF(1, 172)]));
-  ok('Pichu with a Pikachu is done', status([mkF(1, 172), mkF(2, 25)]) === 'terminal');
+  ok('Pichu with a lone Pikachu keeps evolving (Pikachu covers one Raichu)', status([mkF(1, 172), mkF(2, 25)]) === 'designated');
+  ok('Pichu with a Pikachu and a Raichu is done', status([mkF(1, 172), mkF(2, 25), mkF(3, 26)]) === 'terminal');
   ok('Pichu with a base Raichu still evolves (Alolan-Raichu branch unmet)', status([mkF(1, 172), mkF(2, 26)]) === 'designated');
   ok('Koffing with a Kanto Weezing still reaches Weezing-G', status([mkF(1, 109), mkF(2, 110)]) === 'designated');
   ok('Koffing beside a Weezing-G still reaches the Kanto Weezing', status([mkF(1, 109), mkF(2, 110, false, 10167)]) === 'designated');
@@ -389,6 +390,20 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   ok('Ralts with Gallade + Kirlia is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 281)]) === 'terminal');
   ok('Ralts with two Kirlias is done', status([mkF(1, 280), mkF(2, 281), mkF(3, 281)]) === 'terminal');
   ok('Gloom beside a Vileplume still reaches Bellossom', status([mkF(1, 44), mkF(2, 45)]) === 'designated');
+  // one middle stage covers ONE branch: the first stage stays evolving for the other
+  ok('Oddish beside a lone Gloom keeps evolving', status([mkF(1, 43), mkF(2, 44)]) === 'designated');
+  ok('Ralts beside a lone Kirlia keeps evolving', status([mkF(1, 280), mkF(2, 281)]) === 'designated');
+  ok('Poliwag beside a lone Poliwhirl keeps evolving', status([mkF(1, 60), mkF(2, 61)]) === 'designated');
+  ok('Wurmple beside a lone Silcoon keeps evolving', status([mkF(1, 265), mkF(2, 266)]) === 'designated');
+  ok('the lone Gloom beside an Oddish keeps evolving too', (() => { api.state.box = [mkF(2, 43), mkF(1, 44)]; return api.computeProfiles().get(1).evoStatus; })() === 'designated');
+  ok('Oddish with two Glooms is done', status([mkF(1, 43), mkF(2, 44), mkF(3, 44)]) === 'terminal');
+  ok('Oddish with a Gloom and a Vileplume is done', status([mkF(1, 43), mkF(2, 44), mkF(3, 45)]) === 'terminal');
+  ok('Oddish with a Gloom and a Bellossom is done', status([mkF(1, 43), mkF(2, 44), mkF(3, 182)]) === 'terminal');
+  {
+    api.state.box = [mkF(1, 43), mkF(2, 43), mkF(3, 44)];
+    const p = api.computeProfiles();
+    ok('two Oddish beside one Gloom: one evolving, one spare', p.get(1).evoStatus === 'designated' && p.get(2).evoStatus === 'neutral', [p.get(1).evoStatus, p.get(2).evoStatus]);
+  }
   // two same-species pre-evolutions that between them must reach TWO finals are BOTH
   // evolving (one Exeggutor, one Exeggutor-Alola), each committed to its own target
   {

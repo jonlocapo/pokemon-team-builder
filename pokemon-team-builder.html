@@ -1663,7 +1663,7 @@ function computeProfiles() {
     // missing goals = descendants not yet represented in the box
     let anyGoal = false;
     let uniqueGoal = false;
-    let uniqueFinals = 0;
+    const missingFinals = [];
     for (const g of desc) {
       // a goal is also satisfied if the box already holds something PAST it on the same
       // branch (own a Roserade but skipped keeping a Roselia? reaching Roselia is moot —
@@ -1675,6 +1675,9 @@ function computeProfiles() {
       const present = peers.some(o => o.id !== e.id && (boxHas(o, g) || beyondG.has(o.species) || (o.form && beyondG.has(o.form))));
       if (present) continue;
       anyGoal = true;
+      // A FINAL goal (nothing evolves out of it) is a slot one evolver can commit to;
+      // finals are settled below by matching, not one by one.
+      if (!beyondG.size) { missingFinals.push(g); continue; }
       let covered = false;
       for (const o of peers) {
         if (o.id === e.id) continue;
@@ -1684,16 +1687,29 @@ function computeProfiles() {
         if (!desc.has(o.species) && !(o.form && desc.has(o.form))) continue;
         if (descendantsOfEntry(o).has(g)) { covered = true; break; }
       }
-      if (!covered) {
-        uniqueGoal = true;
-        // A FINAL goal (nothing evolves out of it) is a slot one evolver can commit to.
-        // Counting them tells us how many same-species pre-evolutions are genuinely
-        // needed — two Exeggcute for Exeggutor + Exeggutor-Alola, but ONE Charmander for
-        // Charizard (Charmeleon is not a final). The old code kept only the first and
-        // demoted every later copy to neutral, which hid a legitimately-needed twin.
-        if (!beyondG.size) uniqueFinals++;
-      }
+      if (!covered) uniqueGoal = true;
     }
+    // Each later-stage evolver can become ONE final. A lone Gloom reaches Vileplume OR
+    // Bellossom, never both, so the Oddish stays evolving for the other branch. The old
+    // check asked "can some later mon reach this final?" per final, which let one Gloom
+    // cover both. Max matching of later evolvers to missing finals; whatever stays
+    // unmatched is this mon's job, and that count is how many same-species copies are
+    // needed (two Exeggcute for Exeggutor + Exeggutor-Alola, one Charmander for Charizard).
+    const later = peers.filter(o => o.id !== e.id && evoChildrenOfEntry(o).length
+      && (desc.has(o.species) || (o.form && desc.has(o.form))));
+    const reach = later.map(o => descendantsOfEntry(o));
+    const owner = new Map();
+    const assign = (i, seen) => {
+      for (const g of missingFinals) {
+        if (!reach[i].has(g) || seen.has(g)) continue;
+        seen.add(g);
+        if (!owner.has(g) || assign(owner.get(g), seen)) { owner.set(g, i); return true; }
+      }
+      return false;
+    };
+    later.forEach((_, i) => assign(i, new Set()));
+    const uniqueFinals = missingFinals.length - owner.size;
+    if (uniqueFinals > 0) uniqueGoal = true;
     if (!canEvolve || !anyGoal || !uniqueGoal) { status.set(e.id, 'terminal'); continue; }
     const key = e.species + '|' + (e.form || '') + (e.shiny ? '|s' : '');
     const need = Math.max(1, uniqueFinals);
@@ -5435,7 +5451,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v128'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v129'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
