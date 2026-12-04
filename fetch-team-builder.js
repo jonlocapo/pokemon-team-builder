@@ -98,8 +98,8 @@ const FORM_KIND = {
   // kind: label used for the form-filter toggles in the builder
   'appliance': 'Rotom appliances',
   'item': 'Item/location forms (Deoxys, Giratina, Shaymin, Kyurem, Necrozma, Hoopa, Therians, Origins, Crowned, Calyrex riders, Ogerpon masks, Primals)',
-  'misc': 'Misc forms (Wishiwashi, Minior, Palafin, Oricorio, Eiscue, Darmanitan, Zygarde, Castform, Silvally, Ash-Greninja, Ursaluna-Bloodmoon, Meloetta, Aegislash, Terapagos)',
-  'fixed': 'Fixed forms (Wormadam, Basculin, Pumpkaboo, Gourgeist, Floette, Rockruff, Lycanroc, Toxtricity, Urshifu, Squawkabilly, Gimmighoul, Ash-Greninja)',
+  'misc': 'Misc forms (Wishiwashi, Minior, Palafin, Oricorio, Eiscue, Darmanitan, Zygarde, Castform, Silvally, Meloetta, Aegislash, Terapagos)',
+  'fixed': 'Fixed forms (Wormadam, Basculin, Pumpkaboo, Gourgeist, Floette, Rockruff, Lycanroc, Toxtricity, Urshifu, Squawkabilly, Gimmighoul, Ash-Greninja, Ursaluna-Bloodmoon)',
 };
 // Forms an individual is born or evolves into and keeps for good: separate Pokémon in the
 // builder, like the regional forms. Forms identical to the base in types, stats and
@@ -111,6 +111,8 @@ const FIXED_FORMS = [
   'urshifu-rapid-strike', 'squawkabilly-yellow-plumage', 'squawkabilly-white-plumage', 'gimmighoul-roaming',
   // Battle Bond Greninja: its own Pokémon, born that way, with plain Greninja stats (BASE_STAT_FORMS)
   'greninja-ash',
+  // Bloodmoon Ursaluna: its own Pokémon with its own stats; no Ursaring evolves into it
+  'ursaluna-bloodmoon',
 ];
 // forms that keep their base species' stats (PokeAPI lists the transformed ones)
 const BASE_STAT_FORMS = new Set(['greninja-ash']);
@@ -126,7 +128,7 @@ const CURATED_FORM_NAMES = new Set([
   // misc
   'darmanitan-zen', 'darmanitan-galar-zen', 'zygarde-10', 'zygarde-complete',
   'wishiwashi-school', 'minior-red', 'oricorio-pom-pom', 'oricorio-sensu', 'oricorio-pau',
-  'eiscue-noice', 'palafin-hero', 'ursaluna-bloodmoon',
+  'eiscue-noice', 'palafin-hero',
   'ogerpon-wellspring-mask', 'ogerpon-hearthflame-mask', 'ogerpon-cornerstone-mask',
   'enamorus-therian', 'tauros-paldea-combat-breed', 'tauros-paldea-blaze-breed', 'tauros-paldea-aqua-breed',
   'darmanitan-galar-standard', 'meloetta-pirouette', 'aegislash-blade', 'terapagos-terastal',

@@ -630,6 +630,21 @@ console.log('--- Ash-Greninja is its own Pokemon with Greninja stats ---');
   ok('Protean and Libero: x1.3 on both sweeps', ['protean', 'libero'].every(a => api.ABILITY_DEFS[a].atk === 1.3 && api.ABILITY_DEFS[a].spa === 1.3));
   api.state.box = [];
 }
+console.log('--- Bloodmoon Ursaluna is its own Pokemon ---');
+{
+  const mk = (form, avail, ab) => ({ id: 89, species: 901, form, avail, availBase: true, ability: ab, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, pinned: false, excluded: false });
+  const bm = api.FORM_BY_ID.get(10272);
+  ok('Bloodmoon is a separate form', api.isSeparateForm(bm), bm.kind);
+  ok('it keeps its own stats', JSON.stringify(bm.stats) === JSON.stringify([113, 70, 120, 135, 65, 52]), bm.stats);
+  ok('it is not a tick on an Ursaluna', !api.tickableFormsOf(901).some(f => f.id === 10272));
+  const stale = api.migrateEntry(mk(null, [10272], 'guts'));
+  ok('an old Bloodmoon tick on an Ursaluna is dropped', !stale.avail.includes(10272), stale.avail);
+  api.state.box = [api.migrateEntry(mk(10272, [], 'minds-eye'))];
+  ok('a Bloodmoon entry scores only itself', JSON.stringify(api.computeProfiles().get(89).variants.map(v => v.form)) === JSON.stringify([10272]));
+  ok("Mind's Eye hits Ghosts like Scrappy", JSON.stringify(api.ABILITY_DEFS['minds-eye']) === JSON.stringify(api.ABILITY_DEFS.scrappy));
+  ok('Ursaring evolves only into plain Ursaluna', JSON.stringify(api.evoChildrenOf(217, '')) === JSON.stringify([901]), api.evoChildrenOf(217, ''));
+  api.state.box = [];
+}
 console.log('--- a pre-evo generalises only when it has no regional form ---');
 {
   const c = id => api.evoChildrenOf(id, '');
