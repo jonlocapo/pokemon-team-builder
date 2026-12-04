@@ -361,6 +361,9 @@ console.log('--- -ate abilities keep their own STAB (Mega Pinsir) ---');
   api.state.box = [];
 }
 
+console.log('--- weak armor trades Def for Speed ---');
+ok('Weak Armor is Def x0.85, Spe x1.5', api.ABILITY_DEFS['weak-armor'].def === 0.85 && api.ABILITY_DEFS['weak-armor'].spe === 1.5);
+
 console.log('--- evolving flag: owning the evolution drops it (split evos need every branch) ---');
 {
   const mkF = (id, sp, shiny, form) => ({ id, species: sp, form: form || null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: !!shiny, alpha: false, ivs: null, evs: null, srcKey: null });

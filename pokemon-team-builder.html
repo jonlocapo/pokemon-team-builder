@@ -608,6 +608,7 @@ const ABILITY_DEFS = {
   'battle-bond':{}, // Ash-Greninja is its own Pokémon with Greninja's stats; the transformation is not credited
   'speed-boost':{spe:2}, // +1 Spe every turn: by the time it matters it's effectively doubled
   'unburden':{spe:1.5}, // item consumed: doublings are rare enough to rate at 1.5x
+  'weak-armor':{def:0.85, spe:1.5}, // a physical hit: -1 Def, +2 Spe. Only on contact with physical moves, so rated like Unburden plus a smaller Def cost
   'gale-wings':{speFn:(b,types)=>b*(types.includes('flying')?1.3:1.2)}, // +1 priority on Flying moves at full HP: x1.3 with Flying STAB, x1.2 otherwise
   'quick-draw':{speFn:b=>0.3*255+0.7*b}, // moves first 30% of the time: rated as 255 Speed 30% of the time, its own Speed otherwise
   // weather-dependent abilities: neutral on their own, boosted by WEATHER_BONUSES when the box's setter activates the weather
@@ -5451,7 +5452,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v129'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v130'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
