@@ -368,6 +368,18 @@ console.log('--- hit-triggered attack boosts ---');
 ok('Thermal Exchange is Atk x1.1 with burn immunity (HP x1.05)', api.ABILITY_DEFS['thermal-exchange'].atk === 1.1 && api.ABILITY_DEFS['thermal-exchange'].hp === 1.05);
 ok('Justified is Atk x1.1', api.ABILITY_DEFS.justified.atk === 1.1);
 
+console.log('--- absorb abilities: immunity plus their boost ---');
+{
+  const A = api.ABILITY_DEFS;
+  ok('Lightning Rod: Electric immune, SpA x1.1', A['lightning-rod'].chart.electric === 0 && A['lightning-rod'].spa === 1.1);
+  ok('Storm Drain: Water immune, SpA x1.1', A['storm-drain'].chart.water === 0 && A['storm-drain'].spa === 1.1);
+  ok('Sap Sipper: Grass immune, Atk x1.1', A['sap-sipper'].chart.grass === 0 && A['sap-sipper'].atk === 1.1);
+  ok('Motor Drive: Electric immune, Spe x1.1', A['motor-drive'].chart.electric === 0 && A['motor-drive'].spe === 1.1);
+  ok('Well-Baked Body: Fire immune, Def x1.2', A['well-baked-body'].chart.fire === 0 && A['well-baked-body'].def === 1.2);
+  ok('Flash Fire: Fire immune, x1.3 sweep on a Fire type only', A['flash-fire'].chart.fire === 0 && A['flash-fire'].sideMult === 1.3 && !A['flash-fire'].power);
+  ok('Water Bubble: Fire halved, x2 sweep on a Water type only', A['water-bubble'].chart.fire === 0.5 && A['water-bubble'].sideMult === 2 && !A['water-bubble'].power);
+}
+
 console.log('--- evolving flag: owning the evolution drops it (split evos need every branch) ---');
 {
   const mkF = (id, sp, shiny, form) => ({ id, species: sp, form: form || null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: !!shiny, alpha: false, ivs: null, evs: null, srcKey: null });

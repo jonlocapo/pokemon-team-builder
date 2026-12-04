@@ -587,7 +587,7 @@ const ABILITY_DEFS = {
   'mega-launcher':{spa:1.3},
   'adaptability':{power:1.25}, 'neuroforce':{power:1.25}, 'serene-grace':{power:1.2},
   'tinted-lens':{power:1.2}, 'analytic':{power:1.2}, 'reckless':{power:1.2},
-  'water-bubble':{power:1.2,chart:{fire:.5},sideTypes:{atk:['water'],spa:['water']},sideMult:1.5}, // water-type: water moves ~2x -> sweepiness x1.5
+  'water-bubble':{chart:{fire:.5},sideTypes:{atk:['water'],spa:['water']},sideMult:2}, // Water moves 2x always, no trigger: sweepiness x2 on a Water-type holder
   'punk-rock':{power:1.15}, // +30% sound moves, ~half the pool only = 1.15 effective
   // -ate abilities only retype Normal moves, so the mon keeps its own STAB coverage and
   // gains the new type; Normalize retypes EVERY move, so it replaces the coverage
@@ -648,9 +648,11 @@ const ABILITY_DEFS = {
   'moody':{omniboost:1.5}, // +2 one stat / -1 another every turn: an omniboost in practice
   'own-tempo':{hp:1.05, sideTypes:{atk:['normal','dragon'], spa:['grass']}}, // Petal Dance / Thrash / Outrage spam: 1.15 on the matching side+type
   'soundproof':{hp:1.05}, 'bulletproof':{hp:1.05},
-  'water-absorb':{chart:{water:0}}, 'volt-absorb':{chart:{electric:0}}, 'lightning-rod':{chart:{electric:0}},
-  'motor-drive':{chart:{electric:0}}, 'storm-drain':{chart:{water:0}}, 'sap-sipper':{chart:{grass:0}},
-  'flash-fire':{chart:{fire:0}}, 'earth-eater':{chart:{ground:0}}, 'well-baked-body':{chart:{fire:0}},
+  'water-absorb':{chart:{water:0}}, 'volt-absorb':{chart:{electric:0}}, 'lightning-rod':{chart:{electric:0}, spa:1.1},
+  // absorbing the hit raises a stat (+1 SpA / Spe / Atk, +2 Def for Well-Baked Body)
+  'motor-drive':{chart:{electric:0}, spe:1.1}, 'storm-drain':{chart:{water:0}, spa:1.1}, 'sap-sipper':{chart:{grass:0}, atk:1.1},
+  // Flash Fire: Fire moves x1.5 once a Fire hit is absorbed, so x1.3 sweepiness on a Fire-type holder
+  'flash-fire':{chart:{fire:0},sideTypes:{atk:['fire'],spa:['fire']},sideMult:1.3}, 'earth-eater':{chart:{ground:0}}, 'well-baked-body':{chart:{fire:0}, def:1.2},
   'levitate':{chart:{ground:0}}, 'heatproof':{chart:{fire:.5}},
   'scrappy':{coverage:{normal:['ghost'],fighting:['ghost']}},
   'mold-breaker':{atk:1.05, spa:1.05}, 'teravolt':{atk:1.05, spa:1.05}, 'turboblaze':{atk:1.05, spa:1.05}, // ignore foe abilities: small both-side offensive bonus
@@ -5454,7 +5456,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v131'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v132'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
