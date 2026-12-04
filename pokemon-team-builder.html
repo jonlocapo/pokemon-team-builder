@@ -605,6 +605,8 @@ const ABILITY_DEFS = {
   'pickup':{utility:3}, // out-of-battle item farming: a small passive bonus for the whole team
   'prankster':{utility:10}, // status moves go first: tempo/control for the whole team, no offense — credited through the team-rules part rather than Speed (speed feeds the sweeping axes)
   'defiant':{power:1.05}, 'competitive':{power:1.05},
+  // hit by a type -> +1 Atk; Thermal Exchange also blocks burns (Water Veil's hp 1.05)
+  'thermal-exchange':{atk:1.1, hp:1.05}, 'justified':{atk:1.1},
   'battle-bond':{}, // Ash-Greninja is its own Pokémon with Greninja's stats; the transformation is not credited
   'speed-boost':{spe:2}, // +1 Spe every turn: by the time it matters it's effectively doubled
   'unburden':{spe:1.5}, // item consumed: doublings are rare enough to rate at 1.5x
@@ -5452,7 +5454,7 @@ function parseSpeciesH(text) {
 // ══════════════════════════════════════════════════════════════════
 //  INIT
 // ══════════════════════════════════════════════════════════════════
-const BUILD_VER = 'v130'; const BUILD_TS = '2026-10-17';
+const BUILD_VER = 'v131'; const BUILD_TS = '2026-10-17';
 load();
 uid = state.box.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 renderAll();
