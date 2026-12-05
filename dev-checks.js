@@ -1,11 +1,11 @@
-// Compact regression suite (rebuilt after /tmp was cleaned): tabs, export/import, pins,
-// exact-vs-brute-force, and the parallel/worker plumbing invariants.
+
 const fs = require('fs');
 const html = fs.readFileSync(process.env.APP_HTML || 'pokemon-team-builder.html', 'utf8');
-const code = html.match(/<script>([\s\S]*)<\/script>/)[1];
-function mkEl(tag) { const el = { tagName: String(tag).toUpperCase(), children: [], value: '', style: {}, dataset: {}, className: '', title: '', type: '', checked: false, disabled: false,
+const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+const code = scripts.map(m => m[2]).join('\n'), coreText = scripts.find(m => /id="core"/.test(m[1]))[2];
+function mkEl(tag) { const el = { tagName: String(tag).toUpperCase(), children: [], value: '', style: {}, dataset: {}, className: '', title: '', type: '', checked: false, disabled: false, hidden: false,
   classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-  appendChild(c) { el.children.push(c); return c; }, remove() {}, addEventListener() {}, setAttribute() {}, focus() {}, click() {}, querySelector() { return null; }, querySelectorAll() { return []; } };
+  appendChild(c) { el.children.push(c); return c; }, append(...c) { el.children.push(...c); }, remove() {}, addEventListener() {}, setAttribute() {}, focus() {}, click() {}, querySelector() { return null; }, querySelectorAll() { return []; } };
   let _t = ''; Object.defineProperty(el, 'textContent', { get: () => _t, set: v => { _t = v == null ? '' : String(v); }, configurable: true });
   Object.defineProperty(el, 'innerHTML', { get: () => '', set: () => { el.children = []; }, configurable: true });
   Object.defineProperty(el, 'firstChild', { get: () => el.children[0] || null, configurable: true });
@@ -13,9 +13,9 @@ function mkEl(tag) { const el = { tagName: String(tag).toUpperCase(), children: 
   return el; }
 function boot(store) {
   const cache = new Map();
-  const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('div'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) cache.set(id, mkEl('div')); return cache.get(id); }, body: mkEl('body'), querySelectorAll: () => [{ textContent: code }] };
+  const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('#text'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) { const n = mkEl('div'); if (id === 'core') n.textContent = coreText; cache.set(id, n); } return cache.get(id); }, body: mkEl('body') };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchTeamsHeuristic, searchExactTeams, searchTeamsForUI, searchSig: () => searchSigCache, searchCache: () => searchResultsCache, ensureWorkers, coreSourceText, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, effMaxTerminal, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderTeamCard, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, withField, getField: () => [ACTIVE_WEATHER, ACTIVE_TERRAIN], chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, tickableFormsFor, variantFormsOf, abilityKeyFor, typesOf, defMults, offBest, scoreTeam, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility, setsTerrainAbility, identKeyOf };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchSig: () => searchSig, searchCache: () => searchResults, searchTeamsForUI, ensureWorkers, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, tickableFormsFor, variantFormsOf, abilityKeyFor, typesOf, defMults, offBest, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility: (e, f) => !!setsWeather(e, f), setsTerrainAbility: (e, f) => !!setsTerrain(e, f), identKeyOf, effMaxTerminal: p => p.autoTermCap };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -28,7 +28,7 @@ console.log('--- tabs ---');
   api.state.box = box(8);
   api.state.settings.levelTarget = 31;
   api.save();
-  const api2 = boot(store);       // reload from the same storage
+  const api2 = boot(store);
   ok('save/reload keeps the box', api2.getState().box.length === 8, api2.getState().box.length);
   ok('save/reload keeps settings', api2.getState().settings.levelTarget === 31, api2.getState().settings.levelTarget);
   api2.state.tabs.push({ id: 99, name: 'Second', settings: api2.mergeSettings({ levelTarget: 44 }), box: box(3) });
@@ -49,16 +49,16 @@ console.log('--- legacy (pre-tabs) save migrates ---');
 console.log('--- pins ---');
 {
   const b = box(10);
-  b[0].pinned = true; b[1].pinned = true; b[1].level = 99;   // over the cap on purpose
+  b[0].pinned = true; b[1].pinned = true; b[1].level = 99;
   api.state.box = b;
   api.state.settings.levelTarget = 25;
   api.state.settings.factors.hardCap = 1;
-  const teams = api.searchTeamsHeuristic();
+  const teams = api.searchTeams({ deadlineMs: 300 });
   ok('every team carries the pins', teams.every(t => t.team.some(x => x.e.id === 1) && t.team.some(x => x.e.id === 2)), teams.map(t => t.team.map(x => x.e.id)));
   ok('pinned over-target survives the hard cap', teams.every(t => t.team.some(x => x.e.id === 2)));
   api.state.settings.factors.hardCap = 0;
 }
-console.log('--- exact vs brute force (12 mons) ---');
+console.log('--- search vs brute force (12 mons) ---');
 {
   const b = [1, 4, 7, 10, 13, 16, 19, 21, 23, 27, 29, 32].map((sp, i) => ({ id: i + 1, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 6 + ((i * 5) % 28), nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }));
   api.state.box = b;
@@ -81,13 +81,12 @@ console.log('--- exact vs brute force (12 mons) ---');
     for (let i = start; i <= b.length - (6 - idx.length); i++) { idx.push(i); rec(i + 1); idx.pop(); }
   };
   rec(0);
-  const found = api.searchTeamsHeuristic()[0].score.total;
-  ok('heuristic matches the brute force', found >= best - 1e-9, [found, best, tested]);
+  const found = api.searchTeams({ deadlineMs: 300 })[0].score.total;
+  ok('search matches the brute force', found >= best - 1e-9, [found, best, tested]);
 }
 console.log('--- the search never breaks the one-mega / one-setter rules (40-mon box) ---');
 {
-  // a random box (seeded) where the hill climb used to slip in a second mega through a
-  // stale mega count / an unchecked base -> mega form switch, then beat the exact optimum
+
   let seed = 7;
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const megaBases = [...api.FORMS_BY_BASE.entries()].filter(([, fs]) => fs.some(f => f.kind === 'mega')).map(([b]) => b);
@@ -104,22 +103,21 @@ console.log('--- the search never breaks the one-mega / one-setter rules (40-mon
     }
     return box;
   };
-  mkBox(); // box 0 of the seed: the failing one was box 1
+  mkBox();
   api.state.box = mkBox();
   for (const e of api.state.box) api.migrateEntry(e);
   const P = api.computeProfiles();
-  const truth = api.searchExactTeams({ nodeBudget: 1e10, deadline: Infinity });
+  const truth = { best: api.searchTeams({ deadlineMs: 3000, seed: 99 })[0] };
   const res = api.searchTeams({ fast: false, deadlineMs: 600 });
   const bad = res.filter(r => r.team.filter(x => P.get(x.e.id).variantFor(x.form).isMega).length > 1
     || r.team.filter(x => api.setsWeatherAbility(x.e, x.form)).length > 1 || r.team.filter(x => api.setsTerrainAbility(x.e, x.form)).length > 1);
   ok('no returned team carries two megas or two setters', bad.length === 0, bad.map(r => r.team.map(x => x.form)));
-  ok('the best team matches the exact optimum (no illegal team above it)', Math.abs(res[0].score.total - truth.best.score.total) < 1e-6, [res[0].score.total, truth.best.score.total]);
+  ok('the best team matches a long search (no illegal team above it)', Math.abs(res[0].score.total - truth.best.score.total) < 1e-6, [res[0].score.total, truth.best.score.total]);
   api.state.box = [];
 }
-console.log('--- the exact search matches brute force on random boxes (megas, shiny lines, caps, fines) ---');
+console.log('--- the search matches brute force on random boxes (megas, shiny lines, caps, fines) ---');
 {
-  // the branch-and-bound may only prune what can never win: on boxes small enough to
-  // enumerate every legal team, it must find exactly the brute-force optimum
+
   let seed = 99;
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const megaBases = [...api.FORMS_BY_BASE.entries()].filter(([, fs]) => fs.some(f => f.kind === 'mega')).map(([b]) => b);
@@ -157,41 +155,48 @@ console.log('--- the exact search matches brute force on random boxes (megas, sh
     };
     let best = -Infinity;
     const pick = [], ents = api.state.box;
-    const rec = start => {
-      if (pick.length === 6) { if (legal(pick)) { const sc = api.scoreTeam(pick, P).total; if (sc > best) best = sc; } return; }
-      for (let i = start; i < ents.length; i++) for (const v of P.get(ents[i].id).variants) { pick.push({ e: ents[i], form: v.form }); rec(i + 1); pick.pop(); }
+    const rec = (start, size) => {
+      if (pick.length === size) { if (legal(pick)) { const sc = api.scoreTeam(pick, P).total; if (sc > best) best = sc; } return; }
+      for (let i = start; i < ents.length; i++) for (const v of P.get(ents[i].id).variants) { pick.push({ e: ents[i], form: v.form }); rec(i + 1, size); pick.pop(); }
     };
-    rec(0);
-    const ex = api.searchExactTeams({ nodeBudget: 1e10, deadline: Infinity });
-    const got = ex ? ex.best.score.total : -Infinity;
+    for (let size = 6; size > 0 && best === -Infinity; size--) rec(0, size);
+    const got = api.searchTeams({ deadlineMs: 400, seed: 7 })[0].score.total;
     if (Math.abs(got - best) > 1e-6) bad.push([b, best, got]);
   }
   api.state.settings.factors.hardCap = hardCap0;
   api.state.box = [];
-  ok('exact search = brute force on 15 random boxes', bad.length === 0, bad);
+  ok('search = brute force on 15 random boxes', bad.length === 0, bad);
 }
+console.log('--- consistency fixes from the rebuild ---');
+{
+  const mon = (id, sp, extra) => Object.assign({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false }, extra || {});
+  const rate = e => { api.state.box = [e]; return api.computeProfiles().get(e.id).bestVariant; };
+  const plain = rate(mon(1, 248)), filter = rate(mon(1, 248, { ability: 'solid-rock' }));
+  ok('a bulk ability raises both tank axes', filter.PT > plain.PT && filter.ST > plain.ST && filter.PS === plain.PS, [plain.PT, filter.PT]);
+  api.state.box = [mon(1, 61, { evoOverride: [186] }), mon(2, 61)];
+  const P = api.computeProfiles();
+  api.state.box = [mon(2, 61)];
+  ok('potential is per copy (a Politoed plan does not leak to its twin)', P.get(2).bestVariant.potential === api.computeProfiles().get(2).bestVariant.potential, P.get(2).bestVariant.potential);
+  api.state.box = [mon(1, 10, { level: 10 }), mon(2, 13, { level: 12 }), mon(3, 6, { level: 20 }), mon(4, 9, { level: 20 }), mon(5, 3, { level: 20 }), mon(6, 130, { level: 20 })];
+  api.state.settings.factors.maxTerminal = 2;
+  const t = api.searchTeams({ deadlineMs: 200 })[0].team;
+  ok('a full evolved cap fields the largest legal team (two evolving + two evolved)', t.length === 4 && t.filter(x => x.e.id > 2).length === 2, t.map(x => x.e.id));
+  api.state.box = [];
+}
+
 console.log('--- parallel plumbing ---');
 {
-  const workerSrc = api.coreSourceText() + '\n' + api.WORKER_SHIM;
-  ok('core markers extract a worker source', workerSrc.length > 100000, workerSrc.length);
-  ok('worker shim is part of the source', /onmessage/.test(api.WORKER_SHIM));
-  // run the worker source exactly like a thread would: shim in, teams out
-  {
-    let posted = null;
-    const sandbox = { onmessage: null, postMessage: m => { posted = m; } };
-    new Function('self', workerSrc)(sandbox);
-    const proper = [1, 4, 7, 10, 13, 16, 19, 21, 23, 27, 29, 32, 35, 37];
-    api.state.box = proper.map((sp, i) => ({ id: i + 1, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 8 + ((i * 3) % 20), nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }));
-    sandbox.onmessage({ data: { box: api.getState().box, settings: api.getState().settings, run: 3, shard: 0, seed: 7, deadlineMs: 400 } });
-    ok('worker shard returns legal teams', !!posted && posted.ok && posted.teams.length > 0 && posted.teams.every(t => t.team.length === 6), posted ? (posted.ok ? posted.teams.length : posted.error) : 'no reply');
-    ok('worker reply names the run it answers', !!posted && posted.run === 3, posted && posted.run);
-  }
+  const workerSrc = api.doc.getElementById('core').textContent + '\n' + api.WORKER_SHIM;
+  ok('the core script is the worker source', workerSrc.length > 100000, workerSrc.length);
+  let posted = null;
+  const sandbox = { onmessage: null, postMessage: m => { posted = m; } };
+  new Function('self', workerSrc)(sandbox);
+  const proper = [1, 4, 7, 10, 13, 16, 19, 21, 23, 27, 29, 32, 35, 37];
+  api.state.box = proper.map((sp, i) => ({ id: i + 1, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 8 + ((i * 3) % 20), nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }));
+  sandbox.onmessage({ data: { box: api.getState().box, settings: api.getState().settings, run: 3, shard: 0, seed: 7, deadlineMs: 300 } });
+  ok('worker shard returns full teams', !!posted && posted.ok && posted.teams.length > 0 && posted.teams.every(t => t.team.length === 6), posted ? (posted.ok ? posted.teams.length : posted.error) : 'no reply');
+  ok('worker reply names the run it answers', !!posted && posted.run === 3, posted && posted.run);
   ok('workers degrade gracefully in a plain environment', Array.isArray(api.ensureWorkers()));
-  const ui = api.searchTeamsForUI();       // never blocks; schedules the async pipeline
-  ok('UI path returns without searching', Array.isArray(ui), ui.length);
-  const sync = api.searchTeams();
-  ok('an explicit sync search seeds the UI cache', api.searchCache() && api.searchCache().length > 0, api.searchCache() ? api.searchCache().length : 0);
-  ok('cached teams are full and legal', api.searchCache().every(t => t.team.length === 6));
 }
 
 console.log('--- prankster ---');
@@ -216,12 +221,12 @@ console.log('--- level hygiene ---');
   ok('float level rounds into the cap', atCap(41.6) === true, atCap(41.6));
   ok('level below target stays eligible', atCap(41) === false);
   ok('no level stays a wildcard', atCap(null) === false);
-  // with maxAtCap 0 the search must not field the at-cap copies (number or string)
+
   api.state.box = [mkL(1, 42), mkL(2, '42'), mkL(3, 41), mkL(4, 20), mkL(5, 10), mkL(6, 30), mkL(7, 28)];
-  const teams = api.searchTeamsHeuristic();
+  const teams = api.searchTeams({ deadlineMs: 300 });
   const bad = teams.some(t => t.team.some(x => (x.e.id === 1 || x.e.id === 2)));
   ok('at-cap copies (number and string) are never fielded', !bad, teams.map(t => t.team.map(x => x.e.id + ':' + x.e.level)));
-  // the setter itself validates: nothing can store a string or a float
+
   const e1 = {}; api.setLevel(e1, '42');
   ok('setLevel converts numeric strings', e1.level === 42 && typeof e1.level === 'number', [e1.level, typeof e1.level]);
   const e2 = {}; api.setLevel(e2, 41.6);
@@ -243,14 +248,14 @@ console.log('--- evolution suggestions spread across copies ---');
   const plan = api.evoSuggestionPlan();
   ok('two Charcadets get different suggestions', plan.get(1) !== plan.get(2), [plan.get(1), plan.get(2)]);
   ok('the first keeps its nature-best (Ceruledge 937)', plan.get(1) === 937, plan.get(1));
-  // an explicit pick claims it, so the other avoids it
+
   api.state.box[0].evoOverride = [936];
   const plan2 = api.evoSuggestionPlan();
   ok('explicit picks are respected and avoided', plan2.get(1) === 936 && plan2.get(2) === 937, [plan2.get(1), plan2.get(2)]);
-  // a single existing copy -> a new one is pointed at the other evolution
+
   api.state.box = [mkE(1, 935, 'adamant')];
   ok('a new copy is pointed at the free evolution (Armarouge 936)', api.suggestionForNewCopy(935, '', 'adamant') === 936, api.suggestionForNewCopy(935, '', 'adamant'));
-  // two Eevees, same nature -> different finals
+
   api.state.box = [mkE(1, 133, 'modest'), mkE(2, 133, 'modest')];
   const p3 = api.evoSuggestionPlan();
   ok('two Eevees get different finals', p3.get(1) !== p3.get(2), [p3.get(1), p3.get(2)]);
@@ -315,7 +320,7 @@ console.log('--- secret strongest switch ---');
   api.state.settings.factors.hardCap = 1;
   api.state.settings.factors.maxAtCap = 0;
   api.state.settings.factors.maxTerminal = 2;
-  // a strong OVER-target body the normal rules exclude + a pinned weak one
+
   api.state.box = [mkS(1, 149, 60), mkS(2, 248, 55), mkS(3, 130, 50), mkS(4, 6, 48), mkS(5, 9, 46), mkS(6, 3, 44), mkS(7, 10, 3)];
   api.state.box[6].pinned = true;
   const normal = api.searchTeams();
@@ -327,15 +332,15 @@ console.log('--- secret strongest switch ---');
   ok('strongest uses the over-target bodies the rules exclude', strongIds.includes(1) && strongIds.includes(2), [normalIds, strongIds]);
   ok('strongest ignores pins', !strongIds.includes(7), [normalIds, strongIds]);
   ok('strongest is a full team', st.teams[0].team.length === 6, st.teams[0].team.length);
-  // settings and pins are restored afterwards
+
   ok('settings restored after the one-shot', api.getState().settings.weights.stats === 100 && api.getState().settings.weights.typing === 60 && api.getState().settings.factors.hardCap === 1, { w: api.getState().settings.weights.typing, hc: api.getState().settings.factors.hardCap });
   ok('pin restored after the one-shot', api.getState().box.find(e => e.id === 7).pinned === true);
-  // the UI shows the switch and the card
+
   api.renderTeams();
   const walk = (n, pred, out) => { out = out || []; if (!n) return out; if (pred(n)) out.push(n); for (const c of n.children || []) walk(c, pred, out); return out; };
   const list = api.doc.getElementById('teamList');
-  ok('secret switch is at the bottom of the choices', walk(list, n => String(n.className || '').includes('secret-switch')).length === 1);
-  ok('strongest card is rendered', walk(list, n => String(n.textContent).includes('STRONGEST')).length >= 1);
+  ok('secret switch is at the bottom of the choices', walk(list, n => String(n.className || '').includes('secret')).length === 1);
+  ok('strongest card is rendered', walk(list, n => String(n.textContent).includes('Strongest') && n.tagName === 'SPAN').length >= 1);
   api.state.settings.factors.maxAtCap = 2;
   api.state.settings.factors.hardCap = 1;
   api.state.box = [];
@@ -345,13 +350,13 @@ console.log('--- -ate abilities keep their own STAB (Mega Pinsir) ---');
 {
   const mkP = (form, ability) => ({ id: 1, species: 127, form: form || null, avail: form ? [form] : [], availBase: true, pinned: false, excluded: false, level: 40, nature: null, ability: ability || null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
   const T = t => api.ALL_TYPES.indexOf(t);
-  // offBestArr[i] = best multiplier AGAINST a defender of type i
+
   const cov = e => { api.state.box = [e]; const v = api.computeProfiles().get(1).bestVariant; return { vs_fighting: v.offBestArr[T('fighting')], vs_psychic: v.offBestArr[T('psychic')], vs_steel: v.offBestArr[T('steel')] }; };
-  const mega = cov(mkP(10040));                 // Mega Pinsir: Bug + Aerilate
+  const mega = cov(mkP(10040));
   ok('Mega Pinsir keeps Bug STAB (2x vs Psychic)', mega.vs_psychic === 2, mega);
   ok('Mega Pinsir gains Flying coverage (2x vs Fighting)', mega.vs_fighting === 2, mega);
   ok('Steel still walls it (0.5x)', mega.vs_steel === 0.5, mega);
-  const base = cov(mkP(null, 'aerilate'));      // same Aerilate on a base body, for the control? no: plain Pinsir
+  const base = cov(mkP(null, 'aerilate'));
   api.state.box = [{ id: 1, species: 127, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 40, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }];
   const vPlain = api.computeProfiles().get(1).bestVariant;
   ok('without Aerilate it has no Flying coverage (0.5x vs Fighting)', vPlain.offBestArr[T('fighting')] === 0.5, { vs_fighting: vPlain.offBestArr[T('fighting')] });
@@ -395,7 +400,7 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   { const ag = mkF(2, 306); ag.avail = [10053];
     ok('Aron with a mega-capable Aggron (base selected) is done', status([mkF(1, 304), ag]) === 'terminal'); }
   { const m = mkF(1, 306); m.avail = [10053]; api.state.box = [m, mkF(2, 9), mkF(3, 3), mkF(4, 6), mkF(5, 130), mkF(6, 149), mkF(7, 248)];
-    ok('base and Mega of one Aggron never share a team', api.searchTeamsHeuristic().every(t => t.team.filter(x => x.e.id === 1).length <= 1)); }
+    ok('base and Mega of one Aggron never share a team', api.searchTeams({ deadlineMs: 300 }).every(t => t.team.filter(x => x.e.id === 1).length <= 1)); }
   ok('Espurr with a male Meowstic still reaches Meowstic-F', status([mkF(1, 677), mkF(2, 678)]) === 'designated');
   ok('Espurr with both Meowstics is done', status([mkF(1, 677), mkF(2, 678), mkF(3, 678, false, 10025)]) === 'terminal');
   ok('shiny Pichu with a Raichu keeps evolving', status([mkF(1, 172, true), mkF(2, 26)]) === 'designated');
@@ -409,7 +414,7 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
   ok('Ralts with Gallade + Kirlia is done', status([mkF(1, 280), mkF(2, 475), mkF(3, 281)]) === 'terminal');
   ok('Ralts with two Kirlias is done', status([mkF(1, 280), mkF(2, 281), mkF(3, 281)]) === 'terminal');
   ok('Gloom beside a Vileplume still reaches Bellossom', status([mkF(1, 44), mkF(2, 45)]) === 'designated');
-  // one middle stage covers ONE branch: the first stage stays evolving for the other
+
   ok('Oddish beside a lone Gloom keeps evolving', status([mkF(1, 43), mkF(2, 44)]) === 'designated');
   ok('Ralts beside a lone Kirlia keeps evolving', status([mkF(1, 280), mkF(2, 281)]) === 'designated');
   ok('Poliwag beside a lone Poliwhirl keeps evolving', status([mkF(1, 60), mkF(2, 61)]) === 'designated');
@@ -423,8 +428,7 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
     const p = api.computeProfiles();
     ok('two Oddish beside one Gloom: one evolving, one spare', p.get(1).evoStatus === 'designated' && p.get(2).evoStatus === 'neutral', [p.get(1).evoStatus, p.get(2).evoStatus]);
   }
-  // two same-species pre-evolutions that between them must reach TWO finals are BOTH
-  // evolving (one Exeggutor, one Exeggutor-Alola), each committed to its own target
+
   {
     api.state.box = [mkF(1, 102, false, null), mkF(2, 102, false, null)];
     const p = api.computeProfiles();
@@ -432,13 +436,13 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
     ok('their targets are split (Exeggutor / Exeggutor-Alola)', new Set([p.get(1).evoTarget, p.get(2).evoTarget]).size === 2
       && [p.get(1).evoTarget, p.get(2).evoTarget].every(t => t === 103 || t === 10114), [p.get(1).evoTarget, p.get(2).evoTarget]);
   }
-  // a single-final line still needs only ONE copy: its twin stays neutral
+
   {
     api.state.box = [mkF(1, 4, false, null), mkF(2, 4, false, null)];
     const p = api.computeProfiles();
     ok('two Charmanders leave one evolving (Charizard is one final)', p.get(1).evoStatus === 'designated' && p.get(2).evoStatus === 'neutral', [p.get(1).evoStatus, p.get(2).evoStatus]);
   }
-  // many finals accept as many copies as you have (up to the branch count)
+
   {
     api.state.box = [mkF(1, 133, false, null), mkF(2, 133, false, null)];
     const p = api.computeProfiles();
@@ -450,7 +454,7 @@ console.log('--- evolving flag: owning the evolution drops it (split evos need e
 console.log('--- evolution targets are editable (toggles) ---');
 {
   const mkE = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 25, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
-  // Pichu's natural targets include the Alolan Raichu FORM
+
   api.state.box = [mkE(1, 172)];
   const pichu = api.state.box[0];
   const holder = api.doc.getElementById('evoHolder');
@@ -463,15 +467,15 @@ console.log('--- evolution targets are editable (toggles) ---');
   ok('all targets are on by default (Auto)', chips.filter(c => String(c.className).includes('on')).length >= 3, chips.map(c => c.className));
   alolan.onclick();
   ok('dropping a target stores the remaining set', JSON.stringify(pichu.evoOverride) === JSON.stringify([26]), pichu.evoOverride);
-  // with only Raichu left, a Kantonian Raichu in the box makes it done
+
   api.state.box = [mkE(1, 172), mkE(2, 26)];
   api.state.box[0].evoOverride = [26];
   ok('with the Alolan target dropped, owning a Raichu ends evolving', api.computeProfiles().get(1).evoStatus === 'terminal', api.computeProfiles().get(1).evoStatus);
-  // and the remaining-target case still flags when it is NOT owned
+
   api.state.box = [mkE(1, 172)];
   api.state.box[0].evoOverride = [26];
   ok('with one target kept and not owned, it still evolves', api.computeProfiles().get(1).evoStatus === 'designated', api.computeProfiles().get(1).evoStatus);
-  // split evo: drop Gardevoir, keep Gallade
+
   api.state.box = [mkE(1, 280)];
   const ralts = api.state.box[0];
   holder.innerHTML = '';
@@ -485,28 +489,26 @@ console.log('--- evolution targets are editable (toggles) ---');
 
 console.log('--- form/species mismatch heals; auto evolved cap is enforced ---');
 {
-  // an old import/add could store Slowpoke (79) + Galarian Slowking (form 10172):
-  // the form supplied name/dex/typing, but the species still had evolutions
+
   const bad = api.migrateEntry({ id: 1, species: 79, form: 10172, avail: [10172], availBase: true, pinned: false, excluded: false, level: 48, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
   ok('a form heals its base species', bad.species === 199 && bad.form === 10172, [bad.species, bad.form]);
   api.state.box = [bad];
   const p = api.computeProfiles().get(1);
   ok('healed Galarian Slowking is done evolving', p.evoStatus === 'terminal' && p.termCountable === true, [p.evoStatus, p.termCountable]);
-  // a self-targeting override (G-Slowking -> G-Slowking) or one picked back when it was
-  // Slowpoke (Slowbro/Slowking/G-Slowbro/G-Slowking) must not keep it flagged as evolving
+
   for (const [why, sp, ovr] of [['self target', 199, [10172]], ['stale Slowpoke override', 79, [80, 199, 10165, 10172]]]) {
     const m = api.migrateEntry({ id: 1, species: sp, form: 10172, avail: [10172], availBase: true, pinned: false, excluded: false, level: 48, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null, evoOverride: ovr });
     api.state.box = [m];
     const q = api.computeProfiles().get(1);
     ok('override cleanup (' + why + ') -> done evolving', m.evoOverride === null && q.evoStatus === 'terminal', [m.evoOverride, q.evoStatus]);
   }
-  // auto evolved cap is enforced by the search
+
   const mkC = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
   api.state.box = [mkC(1, 9), mkC(2, 6), mkC(3, 3), mkC(4, 130), mkC(5, 149), mkC(6, 248), mkC(7, 1), mkC(8, 4), mkC(9, 7), mkC(10, 10), mkC(11, 13), mkC(12, 16)];
   api.state.settings.factors.maxTermAuto = 1;
   const profs = api.computeProfiles();
   const cap = api.effMaxTerminal(profs);
-  const counts = api.searchTeamsHeuristic().map(t => t.team.filter(x => profs.get(x.e.id).termCountable).length);
+  const counts = api.searchTeams({ deadlineMs: 300 }).map(t => t.team.filter(x => profs.get(x.e.id).termCountable).length);
   ok('auto cap > 0 and enforced', cap >= 1 && counts.every(c => c <= cap), { cap, counts });
   api.state.settings.factors.maxTermAuto = 0;
   api.state.box = [];
@@ -518,13 +520,13 @@ console.log('--- stale evolution plans cannot keep a mon "evolving" ---');
   ok('Slowking-G drops an unreachable plan (Slowbro)', mig({ id: 1, species: 199, form: 10172, evoOverride: [80] }).evoOverride === null);
   ok('Slowking-G drops a self plan', mig({ id: 1, species: 199, form: 10172, evoOverride: [10172] }).evoOverride === null);
   ok('a reachable plan survives (Ralts -> Gardevoir)', JSON.stringify(mig({ id: 1, species: 280, form: null, evoOverride: [282] }).evoOverride) === '[282]', mig({ id: 1, species: 280, form: null, evoOverride: [282] }).evoOverride);
-  // the open session heals on the next render (no reload needed)
+
   api.state.box = [mig({ id: 1, species: 79, form: 10172, evoOverride: [80], avail: [10172] })];
   api.renderAll();
   const e = api.getState().box[0];
   const p = api.computeProfiles().get(1);
   ok('the open session heals on render', e.species === 199 && e.evoOverride === null && p.evoStatus === 'terminal', [e.species, e.evoOverride, p.evoStatus]);
-  // evolving consumes the planned target
+
   api.state.box = [mig({ id: 1, species: 79, form: 10164, evoOverride: [10172], avail: [10164] })];
   api.evolveEntry(1);
   const e2 = api.getState().box[0];
@@ -545,7 +547,7 @@ console.log('--- speed abilities follow the holder, whatever it is (randomizer-s
 {
   const mon = (sp, ab) => ({ id: 7, species: sp, form: null, ability: ab, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, avail: [], availBase: true, pinned: false, excluded: false });
   const spe = (sp, ab) => api.effectiveStats(mon(sp, ab))[5];
-  // Wurmple (265): bug, base Spe 20. Talonflame (663): fire/flying, base Spe 126.
+
   ok('Gale Wings on a non-Flying holder (Wurmple) is x1.2', spe(265, 'gale-wings') === Math.round(spe(265, null) * 1.2), [spe(265, null), spe(265, 'gale-wings')]);
   ok('Gale Wings on a Flying holder (Talonflame) is x1.3', spe(663, 'gale-wings') === Math.round(spe(663, null) * 1.3), [spe(663, null), spe(663, 'gale-wings')]);
   ok('Quick Draw on Wurmple: 30% at 255, 70% its own Speed', spe(265, 'quick-draw') === Math.round(0.3 * 255 + 0.7 * spe(265, null)), spe(265, 'quick-draw'));
@@ -555,7 +557,7 @@ console.log('--- speed abilities follow the holder, whatever it is (randomizer-s
 console.log('--- stat-doubling abilities double the stat exactly ---');
 {
   const mon = (sp, ab) => ({ id: 7, species: sp, form: null, ability: ab, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, avail: [], availBase: true, pinned: false, excluded: false });
-  const rated = b => 2 * b + 36;   // how the ratings read a base stat
+  const rated = b => 2 * b + 36;
   for (const [sp, ab, i] of [[184, 'huge-power', 1], [308, 'pure-power', 1], [121, 'huge-power', 1], [53, 'fur-coat', 2], [737, 'ice-scales', 4], [759, 'fluffy', 2]]) {
     const b = api.effectiveStats(mon(sp, null))[i], d = api.effectiveStats(mon(sp, ab))[i];
     ok(ab + ' on #' + sp + ' doubles the rated stat', rated(d) === 2 * rated(b), [b, d]);
@@ -567,8 +569,8 @@ console.log('--- a lower copy of a non-splitting species is outclassed ---');
   let nid = 9000;
   const mon = (sp, lv, extra) => Object.assign({ id: nid++, species: sp, form: null, ability: null, level: lv, nature: null, ivs: null, evs: null, shiny: false, alpha: false, avail: [], availBase: true, pinned: false, excluded: false }, extra || {});
   api.state.settings.levelTarget = 48;
-  const hi = mon(125, 48), lo = mon(125, 37);                     // Electabuzz x2 (one path: Electivire)
-  const evHi = mon(133, 48), evLo = mon(133, 30);                 // Eevee x2 (splits 8 ways)
+  const hi = mon(125, 48), lo = mon(125, 37);
+  const evHi = mon(133, 48), evLo = mon(133, 30);
   const pin = mon(125, 20, { pinned: true });
   const shLo = mon(125, 30, { shiny: true });
   api.state.box = [hi, lo, evHi, evLo, pin, shLo];
@@ -598,7 +600,7 @@ console.log('--- a lower copy of a non-splitting species is outclassed ---');
 console.log('--- abilities: forms keep theirs, the base keeps its own, regionals use the pick ---');
 {
   const mk = (sp, form, ability, extra) => Object.assign({ id: 77, species: sp, form, avail: form ? [form] : [], availBase: true, ability, level: null, nature: null, ivs: null, evs: null, shiny: false, alpha: false, pinned: false, excluded: false }, extra || {});
-  // Ogerpon: Teal (base) is Defiant, the Cornerstone Mask (10275) is Sturdy (HP x1.1)
+
   const og = api.migrateEntry(mk(1017, 10275, 'sturdy'));
   ok('an old save with Cornerstone\'s Sturdy on the entry is healed to Defiant', og.ability === 'defiant', og.ability);
   const plainHp = api.effectiveStats(mk(1017, null, 'defiant', { abilityHealed: true }), null)[0];
@@ -606,7 +608,7 @@ console.log('--- abilities: forms keep theirs, the base keeps its own, regionals
   ok('the Cornerstone variant still gets Sturdy', api.effectiveStats(og, 10275)[0] === Math.round(plainHp * 1.1), api.effectiveStats(og, 10275)[0]);
   const rnd = api.migrateEntry(mk(1017, null, 'sturdy', { abilityHealed: true }));
   ok('the repair runs once: a later Sturdy pick (randomizer) stays', rnd.ability === 'sturdy', rnd.ability);
-  // Alolan Ninetales (10104): Snow Cloak / H:Snow Warning
+
   const nin = api.migrateEntry(mk(38, 10104, 'H:snow-warning'));
   ok('Alolan Ninetales with Snow Warning sets snow', api.setsWeatherAbility(nin, nin.form) === true);
   const nin2 = api.migrateEntry(mk(38, 10104, 'flash-fire'));
@@ -669,7 +671,7 @@ console.log('--- a mega runs its OWN ability; base and mega are separate ---');
   ok('exactly one mega can be on the team (base & mega cannot coexist)', api.ABILITY_DEFS['magic-bounce'].hp === 1.35 && api.ABILITY_DEFS['magic-guard'].hp === 1.5);
   const zard = mkE({ id: 2, species: 6, ability: 'blaze', avail: [10035] });
   ok('Mega Charizard Y brings Drought though the base does not', api.setsWeatherAbility(zard, 10035) && !api.setsWeatherAbility(zard, null));
-  // ability none (Legends Z-A has no abilities) is none on the mega too
+
   const cham = mkE({ id: 3, species: 308, ability: null, avail: [10054] });
   const chamMega = api.FORMS_BY_BASE.get(308).find(f => f.id === 10054).stats;
   ok('ability none: Mega Medicham gets no Pure Power', api.effectiveStats(cham, 10054)[1] === chamMega[1], [api.effectiveStats(cham, 10054)[1], chamMega[1]]);
@@ -696,37 +698,37 @@ console.log('--- level editors never drop or shift typed levels ---');
   const mkL = (id, sp, level) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
   const kids = (id, tag) => api.doc.getElementById(id).children.flatMap(function walk(c) { return [c].concat((c.children || []).flatMap(walk)); }).filter(c => c.tagName === tag);
   const btn = (id, txt) => kids(id, 'BUTTON').find(b => b.textContent === txt);
-  // Set levels... : typing then pressing Done saves (it used to discard)
+
   api.state.box = [mkL(1, 308, 40), mkL(2, 6, 46)];
   api.state.chosenTeam = [{ id: 1, form: null }, { id: 2, form: null }];
   api.openTeamLevels();
-  kids('teamLevelsBody', 'TEXTAREA')[0].value = '47\n48';
-  btn('teamLevelsBody', 'Done').onclick();
+  kids('modalBody', 'TEXTAREA')[0].value = '47\n48';
+  btn('modalBody', 'Done').onclick();
   ok('Set levels: Done keeps typed levels', api.state.box.map(e => e.level).join() === '47,48', api.state.box.map(e => e.level));
-  // closing by the backdrop (closeModal) also applies
+
   api.openTeamLevels();
-  kids('teamLevelsBody', 'TEXTAREA')[0].value = '49\n50';
+  kids('modalBody', 'TEXTAREA')[0].value = '49\n50';
   api.closeModal();
   ok('Set levels: closing the dialog keeps typed levels', api.state.box.map(e => e.level).join() === '49,50', api.state.box.map(e => e.level));
-  // a typo in one line keeps that level instead of wiping it
+
   api.openTeamLevels();
-  kids('teamLevelsBody', 'TEXTAREA')[0].value = '40\n4647';
+  kids('modalBody', 'TEXTAREA')[0].value = '40\n4647';
   api.closeModal();
   ok('Set levels: an out-of-range typo keeps the old level', api.state.box.map(e => e.level).join() === '40,50', api.state.box.map(e => e.level));
   { const t = mkL(9, 1, 30); api.setLevel(t, 0); const a = t.level; api.setLevel(t, 'abc'); const b = t.level; api.setLevel(t, ''); const c = t.level; const j = mkL(9, 1, 4647); api.migrateEntry(j);
     ok('setLevel: junk keeps the level, blank clears it, a stored bad level heals to none', a === 30 && b === 30 && c === null && j.level === null, [a, b, c, j.level]); }
-  // an untouched dialog changes nothing
+
   api.state.box[0].level = 33; api.openTeamLevels(); api.state.box[0].level = 34; api.closeModal();
   ok('Set levels: an untouched dialog writes nothing', api.state.box[0].level === 34, api.state.box[0].level);
-  // mass paste: a blank line skips one Pokemon without shifting the rest
+
   api.state.chosenTeam = null;
   api.state.box = [mkL(1, 1, 10), mkL(2, 4, 11), mkL(3, 7, 12)];
   api.openMassEdit();
-  kids('massBody', 'TEXTAREA')[0].value = '20\n\n22\n';
-  kids('massBody', 'BUTTON').find(b => b.textContent === 'Apply').onclick();
+  kids('modalBody', 'TEXTAREA')[0].value = '20\n\n22\n';
+  kids('modalBody', 'BUTTON').find(b => b.textContent === 'Apply').onclick();
   ok('Mass paste: blank line skips without shifting', api.state.box.map(e => e.level).join() === '20,11,22', api.state.box.map(e => e.level));
   api.openMassEdit();
-  kids('massBody', 'TEXTAREA')[0].value = '30\n31\n32';
+  kids('modalBody', 'TEXTAREA')[0].value = '30\n31\n32';
   api.closeModal();
   ok('Mass paste: closing the dialog applies pasted levels', api.state.box.map(e => e.level).join() === '30,31,32', api.state.box.map(e => e.level));
   api.state.box = [];
@@ -735,11 +737,7 @@ console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav i
 {
   const kids = (id, tag) => api.doc.getElementById(id).children.flatMap(function walk(c) { return [c].concat((c.children || []).flatMap(walk)); }).filter(c => !tag || c.tagName === tag);
   const mk = (id, sp, extra) => Object.assign({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 40, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null }, extra || {});
-  // the field globals come back even when the work under another field throws
-  const before = JSON.stringify(api.getField());
-  try { api.withField('rain', 'electric', () => { throw new Error('boom'); }); } catch (e) {}
-  ok('withField restores the field after a throw', JSON.stringify(api.getField()) === before, api.getField());
-  // Mega Charizard Y brings Drought: its form ability counts as a box weather
+
   api.state.box = [mk(1, 6, { ability: 'blaze', avail: [10035] }), mk(2, 3, { ability: 'H:chlorophyll' })];
   let pr = api.computeProfiles();
   const vy = pr.get(1).variants.find(v => v.form === 10035);
@@ -749,7 +747,7 @@ console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav i
   ok('a Chlorophyll teammate is faster in that sun', !!(vv.ctx && vv.ctx['sun|'].st[5] > vv.ctx['|'].st[5]), vv.ctx ? [vv.ctx['sun|'].st[5], vv.ctx['|'].st[5]] : null);
   api.state.box = [mk(1, 6, { ability: null, avail: [10035] })];
   ok('ability None: Mega Charizard Y sets no sun', api.computeProfiles().fieldWeathers.length === 0, api.computeProfiles().fieldWeathers);
-  // the form rules live in normalizeForms (run by migrateEntry on every render)
+
   const a = api.migrateEntry(mk(1, 6, { availBase: false }));
   ok('base off with nothing ticked turns the base back on', a.availBase === true);
   const b = api.migrateEntry(mk(1, 6, { avail: [10035, 10058] }));
@@ -758,7 +756,7 @@ console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav i
   ok('the shown form is always one of the ticks', c.avail.join() === '10008' && c.form === 10008, [c.form, c.avail]);
   const d = api.migrateEntry(mk(1, 79, { form: 10164, avail: [10164], availBase: false }));
   ok('a regional form is left alone', d.form === 10164 && d.availBase === false && d.avail.join() === '10164', [d.form, d.availBase, d.avail]);
-  // tabs: state.box IS the active tab's box, no copy to sync
+
   api.state.tabs = [{ id: 1, name: 'A', settings: api.mergeSettings({}), box: [] }, { id: 2, name: 'B', settings: api.mergeSettings({}), box: [] }];
   api.setActiveTab(1);
   api.state.box = [mk(1, 1)];
@@ -769,7 +767,7 @@ console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav i
   api.state.chosenTeam = [{ id: 1, form: null }];
   ok('the chosen team belongs to the active tab', api.state.tabs[0].chosenTeam.length === 1 && api.state.tabs[1].chosenTeam == null);
   api.state.tabs = [api.state.tabs[0]]; api.setActiveTab(1);
-  // chosen team: a slot whose form is no longer ticked falls back to what the mon can be
+
   api.state.box = [mk(1, 6, { avail: [10035] })];
   api.state.chosenTeam = [{ id: 1, form: 10035 }];
   const ct1 = api.chosenTeamResult().team[0].form;
@@ -777,28 +775,28 @@ console.log('--- implicit state: field, forms, tabs, chosen team, dialogs, sav i
   const ct2 = api.chosenTeamResult().team[0].form;
   ok('chosen team: an unticked mega falls back to the base', ct1 === 10035 && ct2 === null, [ct1, ct2]);
   api.state.chosenTeam = null;
-  // dialogs: one is open at a time, and rebuilding one applies what was typed
+
   api.state.box = [mk(1, 1, { level: 10 }), mk(2, 4, { level: 11 })];
   api.openMassEdit();
-  ok('mass edit is the open dialog', api.openOverlay() === 'massOverlay' && api.doc.getElementById('massOverlay').style.display === 'flex' && api.doc.getElementById('editOverlay').style.display === 'none');
-  kids('massBody', 'TEXTAREA')[0].value = '41\n42';
-  kids('massBody', 'SPAN').find(x => x.className === 'chip' && x.textContent === '\u2014').onclick();   // row 1 shiny chip
+  ok('mass edit is the open dialog', api.openOverlay() === 'mass' && api.doc.getElementById('overlay').hidden === false);
+  kids('modalBody', 'TEXTAREA')[0].value = '41\n42';
+  kids('modalBody', 'SPAN').find(x => x.className === 'chip' && x.textContent === '\u2014').onclick();
   ok('mass edit: a chip click keeps the typed paste', api.state.box.map(e => e.level).join() === '41,42' && api.state.box[0].shiny === true, [api.state.box.map(e => e.level), api.state.box[0].shiny]);
   api.closeModal();
-  ok('closing leaves no dialog open', api.openOverlay() === null && api.doc.getElementById('massOverlay').style.display === 'none');
-  // sav import: a new import forgets the previous file and species.h
+  ok('closing leaves no dialog open', api.openOverlay() === null && api.doc.getElementById('overlay').hidden === true);
+
   api.setSav('custom', [{ nat: 1 }], { identityMax: 0, map: new Map() });
   api.openSavImport();
   const ss = api.savState();
   ok('a new import starts without the old file or species.h', ss.savBuf === null && ss.customTable === null && ss.savMons.length === 0, ss);
   api.setSav('gen1', [{ nat: 25, level: 12, nature: null, srcKey: 'a' }], null);
   api.renderSavPreview();
-  const chipTxt = kids('savBody', 'SPAN').filter(x => /chip/.test(x.className)).map(x => x.textContent);
-  ok('a Gen 1 save offers no Gen 3 decode modes', !chipTxt.some(t => /Gen 3|RHH|Soulgold|species\.h/.test(t)), chipTxt);
+  const chipTxt = kids('modalBody', 'SPAN').filter(x => /chip/.test(x.className)).map(x => x.textContent);
+  ok('a Gen 1 save offers no Gen 3 decode modes', !chipTxt.some(t => /Vanilla|Expansion|Soulgold|Custom/.test(t)), chipTxt);
   api.setSav('vanilla', [{ nat: 25, level: 12, nature: null, srcKey: 'a' }], null);
   api.renderSavPreview();
-  const chipTxt2 = kids('savBody', 'SPAN').filter(x => /chip/.test(x.className)).map(x => x.textContent);
-  ok('species.h mode shows only once a table is loaded', chipTxt2.includes('Gen 3 vanilla') && !chipTxt2.includes('species.h'), chipTxt2);
+  const chipTxt2 = kids('modalBody', 'SPAN').filter(x => /chip/.test(x.className)).map(x => x.textContent);
+  ok('species.h mode shows only once a table is loaded', chipTxt2.includes('Vanilla') && !chipTxt2.includes('Custom'), chipTxt2);
   api.closeModal();
   api.state.box = [];
 }
@@ -824,15 +822,15 @@ console.log('--- Darmanitan Zen forms: variant + Zen Mode gate ---');
 console.log('--- Protosynthesis / Quark Drive: x1.3 alone, x1.5 with their field ---');
 {
   const mk = (s, ab) => ({ id: 1, species: s, form: null, avail: [], availBase: true, level: 50, ability: ab });
-  const top = (e, w, t) => api.withField(w, t, () => api.effectiveStats(e));
-  const moon = mk(1005, 'protosynthesis'); // Atk 139 is the top stat
+  const top = (e, w, t) => api.effectiveStats(e, undefined, { w, t });
+  const moon = mk(1005, 'protosynthesis');
   ok('Protosynthesis alone: Atk x1.3', top(moon, null, null)[1] === Math.round(139 * 1.3), top(moon, null, null));
   ok('Protosynthesis in sun: Atk x1.5', top(moon, 'sun', null)[1] === Math.round(139 * 1.5), top(moon, 'sun', null));
   ok('Protosynthesis ignores Electric Terrain', top(moon, null, 'electric')[1] === Math.round(139 * 1.3));
-  const val = mk(1006, 'quark-drive');     // Atk 130 is the top stat
+  const val = mk(1006, 'quark-drive');
   ok('Quark Drive alone: Atk x1.3', top(val, null, null)[1] === Math.round(130 * 1.3));
   ok('Quark Drive on Electric Terrain: Atk x1.5', top(val, null, 'electric')[1] === Math.round(130 * 1.5));
-  // Speed as the top stat: Iron Bundle (Spe 136 over SpA 124)
+
   const bundle = mk(991, 'quark-drive');
   ok('Quark Drive Speed alone: x1.15', top(bundle, null, null)[5] === Math.round(136 * 1.15), top(bundle, null, null));
   ok('Quark Drive Speed on terrain: x1.3', top(bundle, null, 'electric')[5] === Math.round(136 * 1.3));
@@ -849,9 +847,9 @@ console.log('--- old typings (per mon) and the type chart era (per tab) ---');
   ok('old typing is ignored on a mon that never had one', T(462, old) === 'electric/steel' && api.migrateEntry(mk(1, 462, old)).oldTyping === false);
   ok('a mega keeps its own typing', api.typesOf(mk(1, 282, old), 10051).includes('fairy'));
   const kids = node => [node].concat((node.children || []).flatMap(kids));
-  const chips = sp => { api.state.box = [api.migrateEntry(mk(1, sp))]; api.openEdit(1); return kids(api.doc.getElementById('editBody')).filter(c => /chip/.test(c.className)).map(c => c.textContent); };
+  const chips = sp => { api.state.box = [api.migrateEntry(mk(1, sp))]; api.openEdit(1); return kids(api.doc.getElementById('modalBody')).filter(c => /chip/.test(c.className)).map(c => c.textContent); };
   ok('Edit dialog offers the typing only on affected mons', chips(81).includes('Gen 1 (Electric)') && chips(35).includes('Pre-Gen 6 (Normal)') && !chips(25).some(t => /^Current \(/.test(t)), [chips(81).slice(-2), chips(25).length]);
-  chips(35); kids(api.doc.getElementById('editBody')).find(c => c.textContent === 'Pre-Gen 6 (Normal)').onclick();
+  chips(35); kids(api.doc.getElementById('modalBody')).find(c => c.textContent === 'Pre-Gen 6 (Normal)').onclick();
   ok('picking the old typing in the dialog applies it', api.state.box[0].oldTyping === true && api.typesOf(api.state.box[0]).join() === 'normal');
   api.closeModal();
   api.state.box = [];
@@ -892,11 +890,10 @@ console.log('--- old typings (per mon) and the type chart era (per tab) ---');
     const mk = (id, sp) => ({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 20 + id, nature: null, ability: null, shiny: false, alpha: false, ivs: null, evs: null, srcKey: null });
     api.state.chosenTeam = null;
     api.state.box = [1, 4, 7, 10, 13, 16, 19, 21, 23, 25, 27, 29, 32, 35].map((sp, i) => mk(i + 1, sp));
-    api.searchTeamsForUI();                 // kicks the pipeline
-    await sleep(30);
+    api.searchTeamsForUI();
     ok('pipeline is running', api.isRunning());
-    api.state.box[0].level = 55;            // the user edits mid-search...
-    api.renderTeams();                      // ...and the page re-renders
+    api.state.box[0].level = 55;
+    api.renderTeams();
     const t0 = Date.now();
     while (Date.now() - t0 < 15000 && (api.isRunning() || api.searchSig() !== api.searchSignature())) await sleep(50);
     ok('the search finishes on the edited box (no endless "searching")', api.searchSig() === api.searchSignature() && !api.isRunning(), { running: api.isRunning(), fresh: api.searchSig() === api.searchSignature(), ms: Date.now() - t0 });

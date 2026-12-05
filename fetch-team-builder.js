@@ -1,22 +1,17 @@
 #!/usr/bin/env node
-// Generates team-builder-data.json (species + forms/megas with stats/types/abilities + evolution maps)
-// and prints a JS snippet to inline into pokemon-team-builder.html between DATA_START / DATA_END markers.
-// Run: node fetch-team-builder.js
-// Data sources: PokéAPI (stats/types/abilities per pokemon, evolution chains, growth rates)
-//               + existing pokedex-data.json for pretty display names of ids 1–802.
+
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 
 const OUT_JSON = path.join(__dirname, 'team-builder-data.json');
-const EXISTING = path.join(__dirname, 'pokedex-data.json'); // [id, "Name", [types], [evolvesToIds]] for 1-802
+const EXISTING = path.join(__dirname, 'pokedex-data.json');
 
 const API = 'https://pokeapi.co/api/v2';
 const CONCURRENCY = 12;
 const RETRIES = 4;
 
-// ── tiny fetch helpers ────────────────────────────────────────────
 async function getJSON(url, tries = RETRIES) {
   for (let i = 0; i < tries; i++) {
     try {
@@ -65,14 +60,12 @@ async function pool(items, fn) {
   return out;
 }
 
-// ── pretty names for 1–802 (reuse the existing project dataset) ───
 const existing = fs.existsSync(EXISTING) ? JSON.parse(fs.readFileSync(EXISTING, 'utf8')) : [];
 const EX_NAME = new Map(); const EX_TYPES = new Map(); const EX_EVO = new Map();
 for (const e of existing) {
   EX_NAME.set(e[0], e[1]); EX_TYPES.set(e[0], e[2]); EX_EVO.set(e[0], e[3]);
 }
 
-// Curated special-case display names for gen 8–9 species + forms
 const SPECIAL_NAMES = {
   'nidoran-f': 'Nidoran♀', 'nidoran-m': 'Nidoran♂', 'farfetchd': "Farfetch'd",
   'mr-mime': 'Mr. Mime', 'mime-jr': 'Mime Jr.', 'type-null': 'Type: Null',
@@ -93,39 +86,36 @@ function prettyBase(name) {
   return name.split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 }
 
-// ── form selection: which alternate pokemon (id > 1025) do we keep ─
 const FORM_KIND = {
-  // kind: label used for the form-filter toggles in the builder
+
   'appliance': 'Rotom appliances',
   'item': 'Item/location forms (Deoxys, Giratina, Shaymin, Kyurem, Necrozma, Hoopa, Therians, Origins, Crowned, Calyrex riders, Ogerpon masks, Primals)',
   'misc': 'Misc forms (Wishiwashi, Minior, Palafin, Oricorio, Eiscue, Darmanitan, Zygarde, Castform, Silvally, Meloetta, Aegislash, Terapagos)',
   'fixed': 'Fixed forms (Wormadam, Basculin, Pumpkaboo, Gourgeist, Floette, Rockruff, Lycanroc, Toxtricity, Urshifu, Squawkabilly, Gimmighoul, Ash-Greninja, Ursaluna-Bloodmoon)',
 };
-// Forms an individual is born or evolves into and keeps for good: separate Pokémon in the
-// builder, like the regional forms. Forms identical to the base in types, stats and
-// abilities (Squawkabilly Blue, Minior colours, Tatsugiri shapes...) stay out as cosmetic.
+
 const FIXED_FORMS = [
   'wormadam-sandy', 'wormadam-trash', 'basculin-white-striped', 'basculin-blue-striped',
   'pumpkaboo-small', 'pumpkaboo-large', 'pumpkaboo-super', 'gourgeist-small', 'gourgeist-large', 'gourgeist-super',
   'floette-eternal', 'rockruff-own-tempo', 'lycanroc-midnight', 'lycanroc-dusk', 'toxtricity-low-key',
   'urshifu-rapid-strike', 'squawkabilly-yellow-plumage', 'squawkabilly-white-plumage', 'gimmighoul-roaming',
-  // Battle Bond Greninja: its own Pokémon, born that way, with plain Greninja stats (BASE_STAT_FORMS)
+
   'greninja-ash',
-  // Bloodmoon Ursaluna: its own Pokémon with its own stats; no Ursaring evolves into it
+
   'ursaluna-bloodmoon',
 ];
-// forms that keep their base species' stats (PokeAPI lists the transformed ones)
+
 const BASE_STAT_FORMS = new Set(['greninja-ash']);
 const CURATED_FORM_NAMES = new Set([
-  // rotom
+
   'rotom-wash', 'rotom-heat', 'rotom-frost', 'rotom-fan', 'rotom-mow',
-  // item/location forms
+
   'deoxys-attack', 'deoxys-defense', 'deoxys-speed',
   'giratina-origin', 'shaymin-sky', 'kyurem-black', 'kyurem-white',
   'necrozma-dawn', 'necrozma-dusk', 'necrozma-ultra', 'hoopa-unbound',
   'tornadus-therian', 'thundurus-therian', 'landorus-therian', 'dialga-origin', 'palkia-origin',
   'zacian-crowned', 'zamazenta-crowned', 'calyrex-ice', 'calyrex-shadow', 'kyogre-primal', 'groudon-primal',
-  // misc
+
   'darmanitan-zen', 'darmanitan-galar-zen', 'zygarde-10', 'zygarde-complete',
   'wishiwashi-school', 'minior-red', 'oricorio-pom-pom', 'oricorio-sensu', 'oricorio-pau',
   'eiscue-noice', 'palafin-hero',
@@ -137,18 +127,17 @@ const CURATED_FORM_NAMES = new Set([
   'silvally-fighting', 'silvally-fire', 'silvally-flying', 'silvally-ghost', 'silvally-grass',
   'silvally-ground', 'silvally-ice', 'silvally-poison', 'silvally-psychic', 'silvally-rock',
   'silvally-steel', 'silvally-water',
-  // partner forms (LGPE starters: own stats, can never evolve)
+
   'pikachu-starter', 'eevee-starter',
-  // fixed forms: set at birth or evolution, never switchable (see FIXED_FORMS)
+
   ...FIXED_FORMS,
 ]);
 
-// cosmetic-only mega duplicates: one real mega per species (the pattern/colour is looks only)
 const COSMETIC_MEGA = { 'magearna-original-mega': 'magearna-mega',
   'tatsugiri-droopy-mega': 'tatsugiri-curly-mega', 'tatsugiri-stretchy-mega': 'tatsugiri-curly-mega' };
 
 function formKindOf(name) {
-  if (/-female$/.test(name)) return 'gender';   // the base species entry is the male
+  if (/-female$/.test(name)) return 'gender';
   if (name.endsWith('-mega') || /-mega-[xyz]$/.test(name)) return 'mega';
   if (name.endsWith('-alola')) return 'alola';
   if (name.endsWith('-galar') || name === 'darmanitan-galar-standard') return 'galar';
@@ -205,7 +194,7 @@ function formVariant(name) {
   if (name.endsWith('-paldea') || /^tauros-paldea-.+-breed$/.test(name)) return 'paldea';
   if (name === 'basculin-white-striped') return 'white-striped';
   if (name === 'basculin-blue-striped') return 'blue-striped';
-  if (/^(pumpkaboo|gourgeist)-(small|large|super)$/.test(name)) return name.split('-')[1]; // size carries through evolution
+  if (/^(pumpkaboo|gourgeist)-(small|large|super)$/.test(name)) return name.split('-')[1];
   if (name === 'rockruff-own-tempo') return 'own-tempo';
   if (name === 'floette-eternal') return 'eternal';
   if (name === 'gimmighoul-roaming') return 'roaming';
@@ -229,9 +218,6 @@ function formLabel(name, baseName) {
   return baseName + ' (' + prettyBase(name.replace(/^[a-z0-9-]+-/, '')) + ')';
 }
 
-// Expansion species constants PokeAPI has no record for. Cosmetic variants (Unown letters,
-// Vivillon patterns, Gmax, totems, Tera Ogerpon...) are the species or form underneath;
-// a few constants spell a kept form differently from PokeAPI. isKept(name) -> id or null.
 const EXP_ALIASES = {
   'necrozma-dusk-mane': 'necrozma-dusk', 'necrozma-dawn-wings': 'necrozma-dawn',
   'squawkabilly-yellow': 'squawkabilly-yellow-plumage', 'squawkabilly-white': 'squawkabilly-white-plumage',
@@ -264,11 +250,10 @@ function stripFormSuffix(name) {
   return b;
 }
 
-// ── main ──────────────────────────────────────────────────────────
 async function main() {
   console.log('1/6 fetching species list...');
   const speciesList = (await getJSON(`${API}/pokemon-species?limit=2000&offset=0`)).results;
-  const baseById = new Map(speciesList.map((s, i) => [i + 1, s.name])); // list is ordered by id 1..1025
+  const baseById = new Map(speciesList.map((s, i) => [i + 1, s.name]));
   const baseNameById = new Map();
   for (let id = 1; id <= speciesList.length; id++) baseNameById.set(id, speciesList[id - 1].name);
 
@@ -277,11 +262,10 @@ async function main() {
   const pokeNameById = new Map();
   pokeList.forEach(r => pokeNameById.set(Number(r.url.split('/').filter(Boolean).pop()), r.name));
 
-  // decide included form pokemon ids (id > 1025, name matches)
-  const includedFormPoke = new Map(); // pokemonId -> formName
+  const includedFormPoke = new Map();
   for (const [pokeId, name] of pokeNameById) {
     if (pokeId <= 1025) continue;
-    if (name.includes('-totem')) continue; // totem variants: skip
+    if (name.includes('-totem')) continue;
     if (COSMETIC_MEGA[name]) continue;
     const kind = formKindOf(name);
     if (kind === 'mega' || kind === 'alola' || kind === 'galar' || kind === 'hisui' || kind === 'paldea' ||
@@ -291,7 +275,6 @@ async function main() {
   }
   console.log(`   forms included: ${includedFormPoke.size} (pokemon records total: ${pokeList.length})`);
 
-  // 3/6 fetch pokemon records (stats/types/abilities) for bases + forms
   const baseIds = [...baseNameById.keys()];
   const allPokeIds = baseIds.concat([...includedFormPoke.keys()]);
   console.log(`3/6 fetching ${allPokeIds.length} pokemon records...`);
@@ -319,11 +302,10 @@ async function main() {
   const pokeById = new Map(pokes.map(p => [p.id, p]));
   if (skipped.length) console.log('   skipped (404):', skipped.length, 'ids, e.g.', skipped.slice(0, 10).join(','));
 
-  // 4/6 evolution chains
   console.log('4/6 fetching evolution chains...');
   const chainList = (await getJSON(`${API}/evolution-chain?limit=800&offset=0`)).results;
   const chains = await pool(chainList, async c => getJSON(c.url));
-  const childrenMap = new Map(); // speciesId -> [childSpeciesIds]
+  const childrenMap = new Map();
   const speciesInChain = new Set();
   function walk(node) {
     const sid = Number(node.species.url.split('/').filter(Boolean).pop());
@@ -334,8 +316,6 @@ async function main() {
   }
   for (const ch of chains) walk(ch.chain);
 
-  // 5/6 growth rates for ALL species (needed by the .sav importer to derive level from exp;
-  // vanilla Gen 3 uses 1-386, but expansion-based hacks need 387-1025 too)
   console.log(`5/6 fetching growth rates (1–${baseIds.filter(id => id <= 1025).length})...`);
   const rates = await pool(baseIds.filter(id => id <= 1025), async id => {
     try {
@@ -352,10 +332,6 @@ async function main() {
     growthCurves[rate] = g.levels.map(l => l.experience);
   }
 
-  // 5b/6 rh-hideout/pokeemerald-expansion species table
-  // Released line (expansion/1.16.3): PKX keeps vanilla XOR+shuffle but the checksum is
-  // sum(u32 + u32>>16) and species indexes are renumbered to NATIONAL for 1..905, then
-  // extras (megas/forms/gmax/costumes) and gen 9 species at shifted indexes.
   const EXP_TAG = 'expansion/1.16.3';
   const expUrl = 'https://raw.githubusercontent.com/rh-hideout/pokeemerald-expansion/' + EXP_TAG + '/include/constants/species.h';
   console.log(`5b/6 fetching expansion species constants (${EXP_TAG})...`);
@@ -372,31 +348,30 @@ async function main() {
       const name = 'SPECIES_' + mm[1];
       if (mm[2] === undefined) { cur += 1; entries.push([name, cur]); }
       else if (/^\d+$/.test(mm[2])) { cur = Number(mm[2]); entries.push([name, cur]); }
-      // aliases (SPECIES_X = SPECIES_Y) skipped: they resolve to the target's index
+
     }
     const table = [];
     const usedIdx = new Set();
-    // a kept record by its PokeAPI name, or a species by its species name ("minior", whose
-    // default record is "minior-red-meteor")
+
     const keptIdOf = n => {
       for (const [pid2, pname] of pokeNameById) if (pname === n && (pid2 <= 1025 || pokeById.get(pid2))) return pid2;
       for (const [sid, sname] of baseNameById) if (sname === n) return sid;
       return null;
     };
     for (const [name, idx] of entries) {
-      if (usedIdx.has(idx)) continue; // duplicate explicit values
+      if (usedIdx.has(idx)) continue;
       usedIdx.add(idx);
       let norm = name.slice('SPECIES_'.length).toLowerCase().replace(/_/g, '-');
       norm = COSMETIC_MEGA[norm] || norm;
       let pokeId = null;
       for (const [pid2, pname] of pokeNameById) { if (pname === norm) { pokeId = pid2; break; } }
-      if (pokeId === null) { // gender-suffix tweaks and a few quirks
+      if (pokeId === null) {
         for (const t of [norm.replace(/-f$/, '-female'), norm.replace(/-m$/, '-male'), norm.replace(/-f$/, ''), norm.replace(/-m$/, '')]) {
           for (const [pid2, pname] of pokeNameById) { if (pname === t) { pokeId = pid2; break; } }
           if (pokeId !== null) break;
         }
       }
-      if (pokeId !== null && pokeId > 1025 && !pokeById.get(pokeId)) pokeId = null; // form we don't keep
+      if (pokeId !== null && pokeId > 1025 && !pokeById.get(pokeId)) pokeId = null;
       if (pokeId === null) pokeId = expansionFallback(norm, keptIdOf);
       if (pokeId !== null && pokeId <= 1025) {
         if (pokeId !== idx) table.push([idx, pokeId]);
@@ -410,17 +385,16 @@ async function main() {
     console.log(`   expansion table: ${entries.length} constants, ${table.length} non-identity entries`);
   }
 
-  // 6/6 assemble output
   console.log('6/6 assembling...');
   const species = [];
-  const formMeta = []; // [id, baseId, kind, variant, label, name]
+  const formMeta = [];
   const forms = [];
 
   for (const id of baseIds) {
     const p = pokeById.get(id);
     const name = p.name;
-    // display name: prefer existing project names for 1-802
-    const disp = (EX_NAME.get(id) || prettyBase(name)).replace(/ Male$/, '');   // e.g. Basculegion Male -> Basculegion
+
+    const disp = (EX_NAME.get(id) || prettyBase(name)).replace(/ Male$/, '');
     const types = EX_TYPES.get(id) || p.types;
     const evoChildren = childrenMap.get(id) || [];
     species.push({ id, name, disp, types, stats: p.stats, abilities: p.abilities, evo: evoChildren });
@@ -428,7 +402,7 @@ async function main() {
 
   for (const [pokeId, formName] of includedFormPoke) {
     const p = pokeById.get(pokeId);
-    if (!p) continue; // pokemon record 404'd (cosmetic-only forms)
+    if (!p) continue;
     const baseId = p.speciesId <= 1025 ? p.speciesId : (() => {
       const b = stripFormSuffix(formName);
       for (let id = 1; id <= 1025; id++) if (baseNameById.get(id) === b) return id;
@@ -437,7 +411,7 @@ async function main() {
     if (!baseId) { console.warn('   !! could not map form to base:', formName); continue; }
     const base = pokeById.get(baseId);
     const baseDisp = EX_NAME.get(baseId) || prettyBase(base.name);
-    // bases already named by their form ("Toxtricity Amped", "Squawkabilly Green Plumage"): the other forms follow suit
+
     const FULL_LABEL = { 'tatsugiri-curly-mega': 'Tatsugiri (Mega)', 'toxtricity-low-key': 'Toxtricity Low Key', 'urshifu-rapid-strike': 'Urshifu Rapid Strike',
       'squawkabilly-yellow-plumage': 'Squawkabilly Yellow Plumage', 'squawkabilly-white-plumage': 'Squawkabilly White Plumage' };
     const label = FULL_LABEL[formName] || formLabel(formName, baseDisp);
@@ -447,8 +421,6 @@ async function main() {
     forms.push({ id: pokeId, baseId, kind, variant, label, types: p.types, stats: BASE_STAT_FORMS.has(formName) ? base.stats : p.stats, abilities: p.abilities });
   }
 
-  // evolution maps per base species, variant-aware
-  // evoMap: { baseId: { variant: [childSpeciesIds] } }
   const evoMap = {};
   for (const s of species) {
     evoMap[s.id] = { '': s.evo || [] };
@@ -457,8 +429,7 @@ async function main() {
     const f = formMeta.find(fm => fm.baseId === baseId && fm.variant === variant);
     return f ? f.id : null;
   };
-  // for each base species, derive variant evolutions from its own children:
-  // child with same variant form exists -> that form id; else the child species itself
+
   for (const s of species) {
     const kids = s.evo || [];
     for (const v of ['alola', 'galar', 'hisui', 'paldea', 'small', 'large', 'super']) {
@@ -472,28 +443,27 @@ async function main() {
       }
     }
   }
-  // special fixups: regional-only evolutions must not apply to the base variant
-  // (PokéAPI chains list e.g. perrserker as a child of meowth, but only meowth-galar evolves to it)
+
   const EVO_FIXUPS = {
-    52:   { '': [53], 'alola': [10108], 'galar': [863] },        // meowth: persian / persian-alola / perrserker
-    83:   { '': [], 'galar': [865] },                            // farfetch'd: none / sirfetch'd
-    122:  { '': [], 'galar': [866] },                            // mr. mime: none / mr. rime
-    194:  { '': [195], 'paldea': [980] },                        // wooper: quagsire / clodsire
-    211:  { '': [], 'hisui': [904] },                            // qwilfish: none / overqwil
-    222:  { '': [], 'galar': [864] },                            // corsola: none / cursola
-    263:  { '': [264], 'galar': [10175] },                       // zigzagoon: linoone / linoone-galar
-    264:  { '': [], 'galar': [862] },                            // linoone: none / obstagoon
-    550:  { '': [], 'white-striped': [902] },                    // basculin: none / basculegion
-    215:  { '': [461], 'hisui': [903] },                        // sneasel: weavile / (hisui form) sneasler
-    562:  { '': [563], 'galar': [867] },                         // yamask: cofagrigus / runerigus
-    412:  { '': [413, 10004, 10005, 414] },                       // burmy: any wormadam cloak / mothim
-    744:  { '': [745, 10126], 'own-tempo': [10152] },            // rockruff: midday / midnight; own tempo: dusk
-    848:  { '': [849, 10184] },                                  // toxel: amped / low key
-    891:  { '': [892, 10191] },                                  // kubfu: single / rapid strike
-    670:  { '': [671], 'eternal': [] },                          // floette: florges; eternal flower never evolves
+    52:   { '': [53], 'alola': [10108], 'galar': [863] },
+    83:   { '': [], 'galar': [865] },
+    122:  { '': [], 'galar': [866] },
+    194:  { '': [195], 'paldea': [980] },
+    211:  { '': [], 'hisui': [904] },
+    222:  { '': [], 'galar': [864] },
+    263:  { '': [264], 'galar': [10175] },
+    264:  { '': [], 'galar': [862] },
+    550:  { '': [], 'white-striped': [902] },
+    215:  { '': [461], 'hisui': [903] },
+    562:  { '': [563], 'galar': [867] },
+    412:  { '': [413, 10004, 10005, 414] },
+    744:  { '': [745, 10126], 'own-tempo': [10152] },
+    848:  { '': [849, 10184] },
+    891:  { '': [892, 10191] },
+    670:  { '': [671], 'eternal': [] },
   };
   for (const [sid, map] of Object.entries(EVO_FIXUPS)) evoMap[Number(sid)] = map;
-  // partner pikachu / partner eevee can never evolve (empty variant list, not fallback)
+
   for (const sid of [25, 133]) { if (evoMap[sid]) evoMap[sid]['starter'] = []; }
 
   const data = {
