@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('#text'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) { const n = mkEl('div'); if (id === 'core') n.textContent = coreText; cache.set(id, n); } return cache.get(id); }, body: mkEl('body') };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchSig: () => searchSig, searchCache: () => searchResults, searchTeamsForUI, ensureWorkers, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, switchTab, strongestTeams, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, tickableFormsFor, variantFormsOf, abilityKeyFor, typesOf, defMults, offBest, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility: (e, f) => !!setsWeather(e, f), setsTerrainAbility: (e, f) => !!setsTerrain(e, f), identKeyOf, effMaxTerminal: p => p.autoTermCap };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchSig: () => searchSig, searchCache: () => searchResults, searchTeamsForUI, ensureWorkers, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, switchTab, strongestTeams, DEX_DATA, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, tickableFormsFor, variantFormsOf, abilityKeyFor, typesOf, defMults, offBest, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility: (e, f) => !!setsWeather(e, f), setsTerrainAbility: (e, f) => !!setsTerrain(e, f), identKeyOf, effMaxTerminal: p => p.autoTermCap };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -203,6 +203,18 @@ console.log('--- tab isolation ---');
   ok('switching tabs drops the other tab results', mixed.searchCache() == null);
   mixed.switchTab(1); read(mixed); mixed.switchTab(2);
   ok('switching back and forth changes nothing', read(mixed) === base);
+  const pot = e => { api.state.box = [e]; return api.computeProfiles().get(1).variants.map(v => [v.form, v.potential, v.monScore]); };
+  const plainC = pot(mon(1, 36))[0], shownMega = pot(mon(1, 36, { form: 10278, avail: [10278] })), withMega = pot(mon(1, 36, { avail: [10278] }));
+  ok('Mega Clefable leaves plain Clefable potential alone', [shownMega, withMega].every(vs => JSON.stringify(vs.find(v => v[0] == null)) === JSON.stringify(plainC)), [plainC, shownMega]);
+  ok('Cleffa and Clefairy reach Clefable, not its mega', [173, 35].every(sp => pot(mon(1, sp))[0][1] === 483), [173, 35].map(sp => pot(mon(1, sp))[0][1]));
+  const D = api.DEX_DATA, bst = st => st.reduce((a, b) => a + b, 0), sBst = new Map(D.species.map(x => [x[0], bst(x[3])])), parent = new Map();
+  for (const x of D.species) for (const kids of Object.values(x[5] || {})) for (const k of kids) if (!parent.has(k)) parent.set(k, x[0]);
+  const leaks = [];
+  for (const m of D.forms.filter(f => f[2] === 'mega')) for (let sp = m[1], line = [m[1]]; sp != null; sp = parent.get(sp), sp != null && line.push(sp)) {
+    const p = pot(mon(1, sp))[0][1], cap = Math.max(...line.map(x => sBst.get(x) || 0));
+    if (p >= bst(m[6]) && p > cap) leaks.push([sp, m[4], p]);
+  }
+  ok('no mega raises its line potential (every mega, every pre-evo)', leaks.length === 0, leaks.slice(0, 5));
 }
 
 console.log('--- parallel plumbing ---');

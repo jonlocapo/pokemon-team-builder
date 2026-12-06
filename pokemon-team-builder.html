@@ -809,7 +809,7 @@ function autoEvoStats(profiles) {
 }
 const searchSignature = () => JSON.stringify([state.box, state.settings.factors, state.settings.levelTarget, state.settings.weights, typeChartEra()]);
 let profCache = { sig: null, profiles: null };
-const finalEvoBst = e => Math.max(bstOfId(e.form || e.species), ...[...descendantsOfEntry(e)].map(bstOfId));
+const finalEvoBst = (e, id) => Math.max(bstOfId(id), ...[...descendantsOfEntry(e)].map(bstOfId));
 function computeProfiles() {
   for (const e of state.box) migrateEntry(e);
   const sig = searchSignature();
@@ -829,10 +829,8 @@ function computeProfiles() {
     const evoFactor = evoStatus === 'designated' ? f.evoBoost * evoMethodFactor(e, box)
       : evoStatus === 'terminal' && !(e.shiny && canEvolve) ? f.terminal : 1;
     const mult = (e.shiny ? f.shiny ?? 1.1 : 1) * (e.alpha ? f.alpha ?? 1.1 : 1);
-    const potential = finalEvoBst(e), potDelta = Math.max(0, potential - bstOfId(e.form || e.species)) / 100;
     const rate = (form, fld) => {
-      const v = rateVariant(e, form, fld);
-      v.potential = potential;
+      const v = rateVariant(e, form, fld), id = v.form || e.species, potDelta = Math.max(0, (v.potential = finalEvoBst(e, id)) - bstOfId(id)) / 100;
       v.sw = setsWeather(e, form); v.stt = setsTerrain(e, form); v.utility = ABILITY_DEFS[abilityKeyFor(e, form)]?.utility || 0;
       v.monScore = ((v.BSR + 2.5 * v.typeScore) * mult + (f.potential ?? 3) * potDelta) * evoFactor * v.overall;
       return v;
@@ -1998,7 +1996,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v135'; const BUILD_TS = '2026-12-05';
+const BUILD_VER = 'v136'; const BUILD_TS = '2026-12-05';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id || 0)) + 1;
 renderAll();
