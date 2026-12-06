@@ -198,17 +198,17 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
     <span class="ver" id="buildStamp"></span>
     <span class="hint" id="persistMsg"></span>
     <div class="menu-wrap">
-      <button class="sec" onclick="menuPop.hidden = !menuPop.hidden">☰</button>
+      <button class="sec" title="Menu" onclick="menuPop.hidden = !menuPop.hidden">☰</button>
       <div class="menu" id="menuPop" hidden>
-        <button onclick="openSavImport()">💾 Save</button>
-        <button onclick="exportState()">⬆ Export</button>
-        <button onclick="importFile.click()">⬇ Import</button>
-        <button onclick="openMassEdit()">▤ Bulk</button>
-        <button onclick="newTab()">＋ Tab</button>
+        <button title="Import Pokémon from a game save file" onclick="openSavImport()">💾 Save</button>
+        <button title="Download every tab as a file" onclick="exportState()">⬆ Export</button>
+        <button title="Load tabs from an exported file" onclick="importFile.click()">⬇ Import</button>
+        <button title="Edit the whole box as text" onclick="openMassEdit()">▤ Bulk</button>
+        <button title="New run with its own box" onclick="newTab()">＋ Tab</button>
         <button onclick="openAbout()">ⓘ About</button>
       </div>
     </div>
-    <button class="sec" onclick="openSettings()">⚙</button>
+    <button class="sec" title="Settings" onclick="openSettings()">⚙</button>
     <input type="file" id="importFile" accept=".json" hidden onchange="importState(event)">
   </div>
 </header>
@@ -216,9 +216,9 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
   <section class="pane pane-box">
     <div class="pane-head">Box</div>
     <div class="box-toolbar">
-      <input type="text" id="boxSearch" placeholder="🔍" oninput="renderBox()" autocomplete="off" spellcheck="false">
-      <select id="boxOrder" onchange="renderBox()"><option value="dex">Dex</option><option value="name">Name</option><option value="caught">Caught</option></select>
-      <span class="chip" id="boxOrderDir" onclick="flipBoxOrder()">↑</span>
+      <input type="text" id="boxSearch" placeholder="🔍" title="Search by name, type or dex number" oninput="renderBox()" autocomplete="off" spellcheck="false">
+      <select id="boxOrder" title="Sort" onchange="renderBox()"><option value="dex">Dex</option><option value="name">Name</option><option value="caught">Caught</option></select>
+      <span class="chip" id="boxOrderDir" title="Reverse order" onclick="flipBoxOrder()">↑</span>
       <div class="chip-row" id="boxFilterRow"></div>
     </div>
     <div class="box-summary" id="boxSummary"></div>
@@ -227,7 +227,7 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
   <section class="pane pane-add">
     <div class="pane-head">Add</div>
     <div class="picker">
-      <input type="text" id="pickerSearch" placeholder="🔍" oninput="renderPicker()" onkeydown="pickerKey(event)" autocomplete="off" spellcheck="false">
+      <input type="text" id="pickerSearch" placeholder="🔍" title="Search Pokémon to add" oninput="renderPicker()" onkeydown="pickerKey(event)" autocomplete="off" spellcheck="false">
       <div class="picker-box">
         <div class="picker-count" id="pickerCount"></div>
         <div class="picker-filters" id="pickerFilters"></div>
@@ -1152,9 +1152,51 @@ const TYPE_COLORS = { normal:'#9fa19f', fire:'#e62829', water:'#2980ef', electri
   dark:'#624d4e', steel:'#60a1b8', fairy:'#ef70ef' };
 const FIELD_ICONS = { sun: '☀', rain: '☔', sand: '⛰', snow: '❄', electric: '⚡' };
 const WEIGHT_LABELS = { stats: 'Stats', statBalance: 'Balance', typing: 'Typing', typeBalance: 'Diversity', offense: 'Coverage', capEvo: 'Rules' };
+const TIPS = {
+  stats: 'Raw strength of each member: stats, typing, evolution state',
+  statBalance: 'Physical, special and tank roles covered without stacking one',
+  typing: 'Defensive typing: immunities, resistances, members covering each other',
+  typeBalance: 'Penalties for shared types, stacked weaknesses and duplicates',
+  offense: 'Types the team hits super effectively with its own types (STAB)',
+  capEvo: 'Level spread, level cap, evolved limit, one mega, field abilities',
+  evoBoost: 'Score × for members that still have an evolution to reach',
+  terminal: 'Score × for fully evolved members',
+  hardCap: '1 = members above the target level can’t be picked (pins can)',
+  maxAtCap: 'With Hardcap: most members allowed exactly at the target level',
+  maxTerminal: 'Most fully evolved members per team',
+  maxTermAuto: '1 = set Max evolved from the box’s share of evolved Pokémon',
+  autoEvoExp: 'Auto Max evolved: 0.5 = √ of the evolved share, 1 = the plain share',
+  archetype: 'Credit per stat role covered (physical, special, tank, fast)',
+  redundancy: 'Penalty when three or more members lean on the same stat',
+  fit: 'Credit for members whose best stats fill the team’s gaps',
+  shiny: 'Score × for shinies',
+  alpha: 'Score × for alphas',
+  potential: 'Credit per 100 BST still to gain by evolving (megas excluded)',
+  methodSpread: 'How much the evolution method (friendship, trade, stone, item) shifts Evolving',
+  tail: 'Bonus for a level spread that trails off below the target',
+  overFine: 'Fine for levels above the target, full at Lv100',
+  ladderExp: 'Shape of the ideal level spread: higher = longer low tail',
+  typeOverlap: 'Penalty when members share a type',
+  weakStack: 'Penalty when three or more members share a weakness',
+  speciesDup: 'Penalty for the same species twice',
+  lineDup: 'Penalty for two members of one evolution line',
+  Box: 'Pokémon in the box', Cap: 'At or above the target level', Behind: 'Below the target level, or no level yet',
+  Evolving: 'Still due to evolve', Done: 'Fully evolved, or nothing left to evolve into', Field: 'Weather or terrain an ability in the box sets',
+  Auto: 'Max evolved, set from the box', All: 'Every Pokémon', Excluded: 'Never picked for teams',
+  Over: 'Above the target level', New: 'No level set', Outclassed: 'A better copy of this Pokémon is in the box',
+  BST: 'Base stat total', BSR: 'Rating from stats, nature and ability', POT: 'Best BST its evolutions reach',
+  PS: 'Physical sweeper rating', SS: 'Special sweeper rating', PT: 'Physical tank rating', ST: 'Special tank rating',
+  Pin: 'Always in every team', Target: 'Set the level to the target', Evolve: 'Evolve now',
+  Best: 'Highest score found', Alt: 'Close alternative', Chosen: 'Your team', Strongest: 'Raw power and typing, ignoring levels, caps and pins',
+  Use: 'Keep this team', Drop: 'Forget the chosen team', Levels: 'Type the team’s levels',
+  Level: 'Target level: where you are in the game', Chart: 'Type chart of the game you play', Weights: 'How much each part counts toward the team score', Factors: 'Fine-tuning',
+  Cover: 'Types the team hits super effectively with STAB', Grid: '↑ immune · ↓ resist · ✕ weak',
+};
+const tip = (n, k) => titled(n, TIPS[k] || '');
+const nums = (...kv) => kv.flatMap(([k, x], i) => [i ? ' · ' : null, tip(el('span', null, k + ' ' + x), k)]);
 const FACTORS = {
   evoBoost: ['Evolving', 1, 1.5, 0.05], terminal: ['Evolved', 0.6, 1, 0.05], hardCap: ['Hardcap', 0, 1, 1], maxAtCap: ['At-cap', 0, 6, 1],
-  maxTerminal: ['Finals', 0, 6, 1], maxTermAuto: ['Auto', 0, 1, 1], autoEvoExp: ['Curve', 0.5, 1, 0.25], archetype: ['Axes', 0, 30, 1],
+  maxTerminal: ['Max evolved', 0, 6, 1], maxTermAuto: ['Auto', 0, 1, 1], autoEvoExp: ['Curve', 0.5, 1, 0.25], archetype: ['Axes', 0, 30, 1],
   redundancy: ['Redundancy', 0, 40, 1], fit: ['Fit', 0, 12, 1], shiny: ['Shiny', 1, 2, 0.05], alpha: ['Alpha', 1, 2, 0.05],
   potential: ['Potential', 0, 10, 1], methodSpread: ['Method', 0, 2, 0.1], tail: ['Ladder', 0, 80, 5], overFine: ['Overlevel', 0, 120, 5],
   ladderExp: ['Exponent', 0.5, 3, 0.1], typeOverlap: ['Overlap', 0, 30, 1], weakStack: ['Weakness', 0, 30, 1], speciesDup: ['Duplicate', 0, 12, 1],
@@ -1201,15 +1243,15 @@ function abilityEffects(key) {
   const d = ABILITY_DEFS[bare(key)];
   if (!d) return '';
   const bits = [];
-  for (const [k, label] of [['atkFn', 'Atk×2'], ['defFn', 'Def×2'], ['spdFn', 'SpD×2'], ['speFn', 'Spe↑'], ['wonderGuard', 'Wonder']]) if (d[k]) bits.push(label);
-  for (const [k, label] of [['atk', 'PS'], ['spa', 'SS'], ['power', 'Power'], ['hp', 'HP'], ['def', 'Def'], ['spd', 'SpD'], ['spe', 'Spe'], ['bulk', 'Bulk'], ['omniboost', 'All'], ['overall', 'BSR'], ['sideMult', 'STAB']]) if (d[k]) bits.push(label + '×' + d[k]);
-  if (d.chart) bits.push(...Object.entries(d.chart).map(([t, m]) => cap(t) + '×' + m));
-  if (d.stabOverride) bits.push('STAB→' + cap(d.stabOverride));
-  if (d.stabAdd) bits.push('+' + cap(d.stabAdd));
-  if (d.coverage) bits.push('Scrappy');
-  if (d.utility) bits.push('Utility+' + d.utility);
-  if (d.setsWeather || d.setsTerrain) bits.push(FIELD_ICONS[d.setsWeather || d.setsTerrain]);
-  return bits.join(' ');
+  for (const [k, label] of [['atkFn', 'Atk×2'], ['defFn', 'Def×2'], ['spdFn', 'SpD×2'], ['speFn', 'Spe↑'], ['wonderGuard', 'Only super-effective hits land']]) if (d[k]) bits.push(label);
+  for (const [k, label] of [['atk', 'Atk'], ['spa', 'SpA'], ['power', 'Power'], ['hp', 'HP'], ['def', 'Def'], ['spd', 'SpD'], ['spe', 'Spe'], ['bulk', 'Bulk'], ['omniboost', 'All stats'], ['overall', 'Rating'], ['sideMult', 'STAB']]) if (d[k]) bits.push(label + '×' + d[k]);
+  if (d.chart) bits.push(...Object.entries(d.chart).map(([t, m]) => cap(t) + ' damage taken ×' + m));
+  if (d.stabOverride) bits.push('STAB becomes ' + cap(d.stabOverride));
+  if (d.stabAdd) bits.push('Adds ' + cap(d.stabAdd) + ' STAB');
+  if (d.coverage) bits.push('Normal and Fighting hit Ghosts');
+  if (d.utility) bits.push('Team utility +' + d.utility);
+  if (d.setsWeather || d.setsTerrain) bits.push(FIELD_ICONS[d.setsWeather || d.setsTerrain] + ' Sets ' + cap(d.setsWeather || d.setsTerrain));
+  return bits.join(' · ');
 }
 const abilityOptions = e => [['', '—'],
   ...(speciesOf(e) ? abilityChoicesOf(e) : []).map(a => [a, prettyAbility(a), a.startsWith('H:') ? 'Hidden' : 'Regular']),
@@ -1231,7 +1273,7 @@ function showModal(name, title, sub, wide) {
 function flushModal() { const fns = modalFlush; modalFlush = []; for (const fn of fns) fn(); }
 function closeModal() { flushModal(); $('overlay').hidden = true; openOverlay = null; }
 
-function slider(label, value, [min, max, step], set, extra) {
+function slider(label, value, [min, max, step], set, extra, key) {
   const range = el('input'), wv = el('span', 'wv', value);
   Object.assign(range, { type: 'range', min, max, step, value });
   const apply = v => { v = Math.max(min, Math.min(max, +v)); set(v); range.value = v; wv.textContent = v; save(); scheduleScoring(); };
@@ -1240,19 +1282,19 @@ function slider(label, value, [min, max, step], set, extra) {
     const d = { '+': 1, '=': 1, '-': -1, _: -1, PageUp: 5, PageDown: -5 }[ev.key];
     if (d) { ev.preventDefault(); apply(+range.value + d * step); }
   });
-  const name = on(el('span', null, label), 'click', () => range.focus());
+  const name = tip(on(el('span', null, label), 'click', () => range.focus()), key);
   return el('div', 'w-row', name, range, ...(extra ? [btn('−', () => apply(+range.value - 5)), wv, btn('+', () => apply(+range.value + 5))] : [wv]));
 }
 function openSettings() {
   const s = state.settings, body = showModal('settings', '⚙', '', true);
   const lvl = numberInput(s.levelTarget, 1, 100, v => { setLevelTarget(v); openSettings(); });
   const charts = select(Object.entries(TYPE_CHARTS), typeChartEra(), v => { s.typeChart = v; commit(); });
-  const weights = Object.keys(WEIGHT_LABELS).map(k => slider(WEIGHT_LABELS[k], s.weights[k], [0, 200, 1], v => { s.weights[k] = v; }, true));
-  const factors = Object.entries(FACTORS).map(([k, [label, ...range]]) => slider(label, s.factors[k], range, v => { s.factors[k] = v; }));
+  const weights = Object.keys(WEIGHT_LABELS).map(k => slider(WEIGHT_LABELS[k], s.weights[k], [0, 200, 1], v => { s.weights[k] = v; }, true, k));
+  const factors = Object.entries(FACTORS).map(([k, [label, ...range]]) => slider(label, s.factors[k], range, v => { s.factors[k] = v; }, false, k));
   body.appendChild(el('div', 'settings-grid',
-    el('div', null, el('h3', null, '🎯 Level'), el('div', 'row', el('span', 'big', s.levelTarget), lvl, btn('+' + s.levelStep, () => { setLevelTarget(s.levelTarget + s.levelStep); openSettings(); }, 'sec'))),
-    el('div', null, el('h3', null, '⚔ Chart'), charts),
-    el('div', null, el('h3', null, '⚖ Weights'), ...weights, el('details', null, el('summary', null, 'Factors'), ...factors))));
+    el('div', null, tip(el('h3', null, '🎯 Level'), 'Level'), el('div', 'row', el('span', 'big', s.levelTarget), lvl, btn('+' + s.levelStep, () => { setLevelTarget(s.levelTarget + s.levelStep); openSettings(); }, 'sec'))),
+    el('div', null, tip(el('h3', null, '⚔ Chart'), 'Chart'), charts),
+    el('div', null, tip(el('h3', null, '⚖ Weights'), 'Weights'), ...weights, el('details', null, tip(el('summary', null, 'Factors'), 'Factors'), ...factors))));
 }
 function setLevelTarget(v) {
   state.settings.levelTarget = clampNum(v, 1, 100, state.settings.levelTarget);
@@ -1267,16 +1309,16 @@ function flipBoxOrder() { boxOrderDesc = !boxOrderDesc; $('boxOrderDir').textCon
 function renderBox() {
   const q = $('boxSearch').value.toLowerCase(), profiles = computeProfiles(), order = $('boxOrder').value || 'dex';
   $('boxFilterRow').innerHTML = '';
-  for (const [k, [label]] of Object.entries(BOX_FILTERS)) $('boxFilterRow').appendChild(chip(label, boxFilter === k, () => { boxFilter = k; renderBox(); }));
+  for (const [k, [label]] of Object.entries(BOX_FILTERS)) $('boxFilterRow').appendChild(tip(chip(label, boxFilter === k, () => { boxFilter = k; renderBox(); }), label));
   const pv = [...profiles.values()], count = pred => pv.filter(pred).length;
-  const stat = (glyph, n, title, color) => { const s = titled(el('span', null, glyph + ' ', el('b', null, n)), title); s.lastChild.style.color = color; return s; };
+  const stat = (glyph, n, title, color) => { const s = tip(el('span', null, glyph + ' ', el('b', null, n)), title); s.lastChild.style.color = color; return s; };
   const auto = state.settings.factors.maxTermAuto && autoEvoStats(profiles);
   $('boxSummary').innerHTML = '';
   for (const s of [stat('📦', state.box.length, 'Box', 'var(--ink)'), stat('⚠', count(p => p.atCap), 'Cap', 'var(--bad)'),
     stat('↓', count(p => !p.atCap), 'Behind', 'var(--good)'), stat('⟳', count(p => p.evoStatus === 'designated'), 'Evolving', 'var(--info)'),
     stat('✓', count(p => p.evoStatus === 'terminal'), 'Done', 'var(--muted)'),
     ...[...profiles.fieldWeathers, ...profiles.fieldTerrains].map(w => stat(FIELD_ICONS[w], cap(w), 'Field', 'var(--info)')),
-    auto && stat('★', auto.cap ?? '—', 'Finals', 'var(--info)')]) if (s) $('boxSummary').appendChild(s);
+    auto && stat('★', auto.cap ?? '—', 'Auto', 'var(--info)')]) if (s) $('boxSummary').appendChild(s);
   const name = e => dispName(e).toLowerCase();
   const cmp = order === 'name' ? (a, b) => name(a).localeCompare(name(b)) : order === 'caught' ? (a, b) => a.id - b.id
     : (a, b) => a.species - b.species || (formOf(a)?.label || '').localeCompare(formOf(b)?.label || '');
@@ -1289,12 +1331,13 @@ function renderBox() {
 }
 function levelTag(e, atCap) {
   const l = levelOf(e);
-  return atCap ? el('span', 'tag atcap', l > tgt() ? 'Over' : 'Cap') : el('span', 'tag behind', l == null ? 'New' : 'Behind');
+  const k = atCap ? (l > tgt() ? 'Over' : 'Cap') : l == null ? 'New' : 'Behind';
+  return tip(el('span', 'tag ' + (atCap ? 'atcap' : 'behind'), k), k);
 }
 function monCard(e, p, outclassedBy) {
   const f = formOf(e), v = p.bestVariant, megas = (e.avail || []).filter(isMegaFormId);
   const card = el('div', 'mon-card' + (p.atCap ? ' atcap' : '') + (e.excluded ? ' excluded' : ''));
-  const pin = titled(btn(e.pinned ? '📌' : '📍', () => { e.pinned = !e.pinned; commit(); }, 'bare' + (e.pinned ? ' on' : '')), 'Pin');
+  const pin = tip(btn(e.pinned ? '📌' : '📍', () => { e.pinned = !e.pinned; commit(); }, 'bare' + (e.pinned ? ' on' : '')), 'Pin');
   card.appendChild(el('div', 'mon-head', el('span', 'mon-name', dispName(e)),
     f && !isSeparateForm(f) && !isMegaFormId(f.id) ? el('span', 'mon-sub form', f.label.includes('(') ? f.label.slice(f.label.indexOf('(') + 1, f.label.lastIndexOf(')')) : f.label) : null,
     isMegaFormId(e.form) || megas.length ? icon(MEGA_ICON, (isMegaFormId(e.form) ? f : FORM_BY_ID.get(megas[0])).label) : null,
@@ -1306,20 +1349,20 @@ function monCard(e, p, outclassedBy) {
     fill.style.width = Math.min(100, x / 1.8) + '%';
     return el('div', 'stat-row', STAT_LABELS[i], el('div', 'bar ' + STAT_NAMES[i], fill), el('span', 'v', x));
   })));
-  card.appendChild(el('div', 'bst', 'BST ' + statsOf(e).reduce((a, b) => a + b, 0) + ' · BSR ' + v.BSR.toFixed(0) + ' · POT ' + v.potential));
+  card.appendChild(el('div', 'bst', ...nums(['BST', bstOfId(v.form || e.species)], ['BSR', v.BSR.toFixed(0)], ['POT', v.potential])));
   const kidName = k => nameOfId(k) + (METHOD_GLYPHS[EVO_METHODS[k]] ? ' ' + METHOD_GLYPHS[EVO_METHODS[k]] : '');
   const kids = evoChildrenOfEntry(e), abl = abilityKeyFor(e);
   card.appendChild(el('div', 'mon-chips',
     e.shiny ? icon(SHINY_ICON, 'Shiny') : null, e.alpha ? icon(ALPHA_ICON, 'Alpha') : null,
-    e.excluded ? el('span', 'tag excl', '⛔') : outclassedBy ? titled(el('span', 'tag excl', 'Outclassed'), 'Lv' + outclassedBy.level) : null,
+    e.excluded ? tip(el('span', 'tag excl', '⛔'), 'Excluded') : outclassedBy ? titled(el('span', 'tag excl', 'Outclassed'), TIPS.Outclassed + ': Lv' + outclassedBy.level) : null,
     levelTag(e, p.atCap),
-    p.evoStatus === 'designated' ? el('span', 'tag evo', '⟳ ' + (p.evoTarget != null ? kidName(p.evoTarget) : kids.slice(0, 2).map(kidName).join(' | ') + (kids.length > 2 ? ' +' + (kids.length - 2) : ''))) : null,
-    p.evoStatus === 'terminal' ? el('span', 'tag term', '✓ Done') : null,
+    p.evoStatus === 'designated' ? tip(el('span', 'tag evo', '⟳ ' + (p.evoTarget != null ? kidName(p.evoTarget) : kids.slice(0, 2).map(kidName).join(' | ') + (kids.length > 2 ? ' +' + (kids.length - 2) : ''))), 'Evolving') : null,
+    p.evoStatus === 'terminal' ? tip(el('span', 'tag term', '✓ Done'), 'Done') : null,
     e.nature ? el('span', 'tag nat', e.nature) : null,
     e.ability ? titled(el('span', 'tag abl', prettyAbility(abl)), abilityEffects(abl)) : null));
   card.appendChild(el('div', 'mon-actions', titled(btn('✎', () => openEdit(e.id)), 'Edit'),
-    titled(btn('🎯 ' + tgt() + (e.level === tgt() ? ' ✓' : ''), () => { setLevel(e, tgt()); commit(); }), 'Target'),
-    kids.length ? titled(btn('Evolve', () => evolveEntry(e.id)), kids.map(nameOfId).join(' / ')) : null));
+    tip(btn('🎯 ' + tgt() + (e.level === tgt() ? ' ✓' : ''), () => { setLevel(e, tgt()); commit(); }), 'Target'),
+    kids.length ? titled(btn('Evolve', () => evolveEntry(e.id)), 'Evolve into ' + kids.map(nameOfId).join(' / ')) : null));
   card.appendChild(titled(btn('✕', () => removeEntry(e.id), 'bare mon-del'), 'Remove'));
   return card;
 }
@@ -1350,7 +1393,7 @@ function renderTeams() {
   results.forEach((r, i) => list.appendChild(teamCard(r, i)));
   if (!results.length) list.appendChild(el('div', 'empty', searchPhase !== 'idle' ? '⏳' : '∅'));
   if (!state.box.some(e => !e.excluded)) return;
-  const secret = btn('✦ Strongest', () => { secret.textContent = '⏳'; secret.disabled = true; setTimeout(buildStrongest, 30); }, 'sec sm secret');
+  const secret = tip(btn('✦ Strongest', () => { secret.textContent = '⏳'; secret.disabled = true; setTimeout(buildStrongest, 30); }, 'sec sm secret'), 'Strongest');
   list.appendChild(secret);
 }
 function buildStrongest() {
@@ -1361,25 +1404,25 @@ function buildStrongest() {
 function teamCard(r, rank) {
   const kind = rank === 'strongest' || rank === 'chosen' ? rank : rank === 0 ? 'best' : 'alt';
   const card = el('div', 'team-card ' + kind);
-  const head = el('div', 'team-head', el('span', 'team-rank', { strongest: '✦ Strongest', chosen: '✓ Chosen', best: '★ Best', alt: 'Alt ' + (rank + 1) }[kind]),
+  const head = el('div', 'team-head', tip(el('span', 'team-rank', { strongest: '✦ Strongest', chosen: '✓ Chosen', best: '★ Best', alt: 'Alt ' + (rank + 1) }[kind]), cap(kind)),
     el('span', 'team-score', r.score.total.toFixed(1)));
-  if (kind === 'strongest') head.appendChild(btn('×', () => { strongest = null; renderTeams(); }));
-  else if (kind === 'chosen') head.append(btn('Levels', openTeamLevels), btn('Drop', () => { state.chosenTeam = null; save(); renderTeams(); }));
-  else head.appendChild(btn('Use', () => { state.chosenTeam = r.team.map(t => ({ id: t.e.id, form: t.form })); save(); renderTeams(); }));
+  if (kind === 'strongest') head.appendChild(titled(btn('×', () => { strongest = null; renderTeams(); }), 'Hide'));
+  else if (kind === 'chosen') head.append(tip(btn('Levels', openTeamLevels), 'Levels'), tip(btn('Drop', () => { state.chosenTeam = null; save(); renderTeams(); }), 'Drop'));
+  else head.appendChild(tip(btn('Use', () => { state.chosenTeam = r.team.map(t => ({ id: t.e.id, form: t.form })); save(); renderTeams(); }), 'Use'));
   const w = kind === 'strongest' ? { ...state.settings.weights, ...STRONGEST_PROFILE.weights } : state.settings.weights;
   head.appendChild(el('div', 'team-scores', ...Object.keys(WEIGHT_LABELS).map(k => {
     const x = r.score.parts[k], fill = el('i');
     fill.style.width = Math.min(100, Math.abs(x) / 1.6) + '%';
-    return el('div', 'part-row', WEIGHT_LABELS[k], el('div', 'pbar' + (x < 0 ? ' bad' : ''), fill), el('span', 'pv', (x > 0 ? '+' : '') + x.toFixed(1) + ' ×' + (w[k] / 100).toFixed(1)));
+    return el('div', 'part-row', tip(el('span', null, WEIGHT_LABELS[k]), k), el('div', 'pbar' + (x < 0 ? ' bad' : ''), fill), el('span', 'pv', (x > 0 ? '+' : '') + x.toFixed(1) + ' ×' + (w[k] / 100).toFixed(1)));
   })));
   card.appendChild(head);
   card.appendChild(el('div', 'team-slots', ...r.score.picked.map(({ t, prof, v }) => el('div', 'slot',
     el('div', 'slot-name', dispName(t.e, v.form), el('span', 'mon-dex', dex(t.e.species)), titled(btn('✎', () => openEdit(t.e.id), 'bare'), 'Edit')),
     el('div', 'slot-sub', ...v.types.map(typeBadge), el('span', 'role', v.role), v.isMega ? icon(MEGA_ICON, dispName(t.e, v.form)) : null,
       t.e.level ? 'Lv' + t.e.level : null, t.e.shiny ? icon(SHINY_ICON, 'Shiny') : null, t.e.alpha ? icon(ALPHA_ICON, 'Alpha') : null,
-      levelTag(t.e, prof.atCap), prof.evoStatus === 'designated' ? el('span', 'tag evo', '⟳') : prof.evoStatus === 'terminal' ? el('span', 'tag term', '✓') : null),
-    el('div', 'slot-sub', 'BSR ' + v.BSR.toFixed(0) + ' · PS ' + v.PS.toFixed(0) + ' / SS ' + v.SS.toFixed(0) + ' / PT ' + v.PT.toFixed(0) + ' / ST ' + v.ST.toFixed(0)
-      + (t.e.ability ? ' · ' + prettyAbility(abilityKeyFor(t.e, v.form ?? BASE_FORM)) : ''))))));
+      levelTag(t.e, prof.atCap), prof.evoStatus === 'designated' ? tip(el('span', 'tag evo', '⟳'), 'Evolving') : prof.evoStatus === 'terminal' ? tip(el('span', 'tag term', '✓'), 'Done') : null),
+    el('div', 'slot-sub', ...nums(...['BSR', 'PS', 'SS', 'PT', 'ST'].map(k => [k, v[k].toFixed(0)])),
+      t.e.ability ? ' · ' + prettyAbility(abilityKeyFor(t.e, v.form ?? BASE_FORM)) : null)))));
   const ps = r.score.picked.map(x => x.v), grid = el('div', 'comp-grid'), cover = [];
   ALL_TYPES.forEach((t, i) => {
     if (!typeExists(t)) return;
@@ -1387,14 +1430,14 @@ function teamCard(r, rank) {
     grid.appendChild(el('div', 'comp-cell ' + (imm ? 'im' : res ? 're' : weak ? 'wk' : ''), el('b', null, cap(t)), imm + '↑ ' + res + '↓ ' + weak + '✕'));
     if (Math.max(...ps.map(v => v.offBestArr[i])) >= 2) cover.push(t);
   });
-  card.append(grid, el('div', 'team-line', '⚔ ' + (cover.join(', ') || '—')));
+  card.append(tip(grid, 'Grid'), tip(el('div', 'team-line', '⚔ ' + (cover.join(', ') || '—')), 'Cover'));
   const types = new Map();
   for (const v of ps) for (const t of v.types) if (typeExists(t)) types.set(t, (types.get(t) || 0) + 1);
   const warns = [...types].filter(([, c]) => c > 1).map(([t, c]) => c + '× ' + t);
   const profiles = computeProfiles(), count = pred => r.score.picked.filter(pred).length;
   if (count(x => x.v.isMega) > 1) warns.push(count(x => x.v.isMega) + ' Mega');
   if (count(x => x.prof.atCap) > state.settings.factors.maxAtCap) warns.push(count(x => x.prof.atCap) + ' Cap');
-  if (count(x => x.prof.termCountable) > profiles.autoTermCap) warns.push(count(x => x.prof.termCountable) + ' Finals');
+  if (count(x => x.prof.termCountable) > profiles.autoTermCap) warns.push(count(x => x.prof.termCountable) + ' Evolved');
   if (warns.length) card.appendChild(el('div', 'team-line warn', '⚠ ' + warns.join(' · ')));
   return card;
 }
@@ -1471,7 +1514,7 @@ function renderEvoPicker(container, o) {
   const ranked = suggestEvoTargets(o.species, o.variant, o.nature, o.excludeId);
   const suggested = o.selfId != null ? evoSuggestionPlan().get(o.selfId) ?? ranked[0]?.id : suggestionForNewCopy(o.species, o.variant, o.nature);
   const sel = o.evoOverride?.length ? o.evoOverride.slice() : null;
-  container.appendChild(el('div', 'chip-row', chip('Auto', !sel, () => o.onChange(null)), ...ranked.map(r => chip((r.id === suggested ? '✦ ' : '') + nameOfId(r.id), !sel || sel.includes(r.id), () => {
+  container.appendChild(el('div', 'chip-row', titled(chip('Auto', !sel, () => o.onChange(null)), 'Let the app pick the evolution · ✦ = its pick'), ...ranked.map(r => chip((r.id === suggested ? '✦ ' : '') + nameOfId(r.id), !sel || sel.includes(r.id), () => {
     const cur = sel || targets.slice(), at = cur.indexOf(r.id);
     if (at >= 0) cur.splice(at, 1); else cur.push(r.id);
     o.onChange(cur.length === 0 || cur.length === targets.length ? null : cur);
@@ -1494,7 +1537,7 @@ function openEdit(id, branches) {
   const kids = evoChildrenOfEntry(e);
   const forms = formChips(e, after);
   body.append(...[
-    forms && field('Forms', forms),
+    forms && titled(field('Forms', forms), 'Forms the search may use for this Pokémon'),
     field('Shiny', el('div', 'chip-row', ...shinyChips(e, after))),
     field('Nature', select(natureOptions(), e.nature, v => { e.nature = v; after(); }),
       el('div', 'stat-grid', ...eff.map((x, i) => { const d = x - neutral[i]; return el('div', 'sp-stat', STAT_LABELS[i], el('b', null, x), el('span', d > 0 ? 'up' : d < 0 ? 'down' : '', d > 0 ? '+' + d : d < 0 ? d : '·')); }))),
@@ -1503,7 +1546,7 @@ function openEdit(id, branches) {
     field('Stats', statInputs(e, after), e.statsOverride ? btn('Reset', () => { e.statsOverride = null; after(); }) : null),
     old && field('Typing', el('div', 'chip-row', ...[[false, 'Current (' + types(speciesOf(e).types) + ')'], [true, old.gen + ' (' + types(old.types) + ')']]
       .map(([v, label]) => chip(label, e.oldTyping === v, () => { e.oldTyping = v; after(); })))),
-    field('Team', btn(e.excluded ? '⛔ Include' : 'Exclude', () => { e.excluded = !e.excluded; after(); }, e.excluded ? 'danger' : 'sec'))].filter(Boolean));
+    titled(field('Team', btn(e.excluded ? '⛔ Include' : 'Exclude', () => { e.excluded = !e.excluded; after(); }, e.excluded ? 'danger' : 'sec')), TIPS.Excluded)].filter(Boolean));
   if (kids.length) {
     const evo = field('Evolution', btn('Evolve → ' + kids.map(nameOfId).join(' / '), () => evolveEntry(e.id), 'sec'));
     renderEvoPicker(evo, { species: e.species, variant: variantOf(e), nature: e.nature, evoOverride: e.evoOverride, excludeId: e.id, selfId: e.id,
@@ -1919,7 +1962,7 @@ function openSavImport() {
     savMons = savBuf ? decodeSav(savBuf, 'custom') : [];
     renderSavPreview();
   };
-  body.append(file, header, on(el('div', 'drop', '💾'), 'click', () => file.click()), el('div', 'row', btn('species.h', () => header.click(), 'sec')));
+  body.append(file, header, on(el('div', 'drop', '💾'), 'click', () => file.click()), el('div', 'row', titled(btn('species.h', () => header.click(), 'sec'), 'Species list of a ROM hack')));
 }
 function findBoxMatch(m) {
   const byKey = m.srcKey && state.box.find(b => b.srcKey === m.srcKey);
@@ -1996,7 +2039,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v136'; const BUILD_TS = '2026-12-05';
+const BUILD_VER = 'v137'; const BUILD_TS = '2026-12-05';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id || 0)) + 1;
 renderAll();
