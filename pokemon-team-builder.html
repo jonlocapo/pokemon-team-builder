@@ -1080,6 +1080,7 @@ function* searchTeamsGen({ deadlineMs = 600, seed } = {}) {
     quiet = elite.size > known ? 0 : quiet + 1;
     yield;
   }
+  if (!best.team.length) return [];
   return yield* layoutTeams(best, [...elite.values()], profiles, { byEntry, cands, legal });
 }
 function* layoutTeams(best, pool, profiles, space) {
@@ -1186,7 +1187,7 @@ const TIPS = {
   Level: 'Target level: where you are in the game', Chart: 'Type chart of the game you play', Weights: 'How much each part counts toward the team score', Factors: 'Fine-tuning',
   Cover: 'Types the team hits super effectively with STAB', Grid: '↑ immune · ↓ resist · ✕ weak',
 };
-const tip = (n, k) => titled(n, TIPS[k] || '');
+const tip = (n, k) => titled(n, TIPS[k]);
 const nums = (...kv) => kv.flatMap(([k, x], i) => [i ? ' · ' : null, tip(el('span', null, k + ' ' + x), k)]);
 const FACTORS = {
   evoBoost: ['Evolving', 1, 1.5, 0.05], terminal: ['Evolved', 0.6, 1, 0.05], hardCap: ['Hardcap', 0, 1, 1], maxAtCap: ['At-cap', 0, 6, 1],
@@ -1200,7 +1201,7 @@ const $ = id => document.getElementById(id);
 function el(tag, cls, ...kids) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
-  if (kids.length === 1 && kids[0] != null && typeof kids[0] !== 'object') n.textContent = kids[0];
+  if (kids.length === 1 && typeof kids[0] !== 'object') n.textContent = kids[0];
   else for (const k of kids) if (k != null) n.appendChild(typeof k === 'object' ? k : document.createTextNode(String(k)));
   return n;
 }
@@ -1209,10 +1210,10 @@ const titled = (n, t) => { n.title = t; return n; };
 const btn = (text, fn, cls = 'sec sm') => on(el('button', cls, text), 'click', fn);
 const chip = (label, active, fn, cls = '') => on(el('span', 'chip' + (active ? ' on' : '') + (cls ? ' ' + cls : ''), label), 'click', fn);
 const icon = (src, title) => { const i = el('img', 'ico'); i.src = src; i.alt = i.title = title; return i; };
-const typeBadge = t => { const b = el('span', 'type-badge', t); b.style.background = TYPE_COLORS[t] || '#666'; return b; };
+const typeBadge = t => { const b = el('span', 'type-badge', t); b.style.background = TYPE_COLORS[t]; return b; };
 const dex = id => '#' + String(id).padStart(3, '0');
 const cap = s => s[0].toUpperCase() + s.slice(1);
-const field = (label, ...kids) => el('div', 'field', label && el('label', null, label), ...kids);
+const field = (label, ...kids) => el('div', 'field', el('label', null, label), ...kids);
 function select(options, value, onchange) {
   const s = el('select');
   for (const [v, label, group] of options) {
@@ -1232,7 +1233,7 @@ function numberInput(value, min, max, onchange) {
 }
 const tgt = () => state.settings.levelTarget;
 const commit = () => { save(); renderAll(); };
-const onSaved = () => { const m = $('persistMsg'); if (m) m.textContent = '✓ ' + new Date().toLocaleTimeString(); };
+const onSaved = () => { $('persistMsg').textContent = '✓ ' + new Date().toLocaleTimeString(); };
 function abilityEffects(key) {
   const d = ABILITY_DEFS[bare(key)];
   if (!d) return '';
@@ -1329,11 +1330,11 @@ function levelTag(e, atCap) {
   return tip(el('span', 'tag ' + (atCap ? 'atcap' : 'behind'), k), k);
 }
 function monCard(e, p, outclassedBy) {
-  const f = formOf(e), v = p.bestVariant, megas = (e.avail || []).filter(isMegaFormId);
+  const f = formOf(e), v = p.bestVariant, megas = e.avail.filter(isMegaFormId);
   const card = el('div', 'mon-card' + (p.atCap ? ' atcap' : '') + (e.excluded ? ' excluded' : ''));
   const pin = tip(btn(e.pinned ? '📌' : '📍', () => { e.pinned = !e.pinned; commit(); }, 'bare' + (e.pinned ? ' on' : '')), 'Pin');
   card.appendChild(el('div', 'mon-head', el('span', 'mon-name', dispName(e)),
-    f && !isSeparateForm(f) && !isMegaFormId(f.id) ? el('span', 'mon-sub form', f.label.includes('(') ? f.label.slice(f.label.indexOf('(') + 1, f.label.lastIndexOf(')')) : f.label) : null,
+    f && !isSeparateForm(f) && !isMegaFormId(f.id) ? el('span', 'mon-sub form', f.label.slice(f.label.indexOf('(') + 1, f.label.lastIndexOf(')'))) : null,
     isMegaFormId(e.form) || megas.length ? icon(MEGA_ICON, (isMegaFormId(e.form) ? f : FORM_BY_ID.get(megas[0])).label) : null,
     e.evoOverride?.length === 1 ? el('span', 'mon-sub evo', '→ ' + nameOfId(e.evoOverride[0])) : null,
     pin, e.level ? el('span', 'mon-sub', 'Lv' + e.level) : null, el('span', 'mon-dex', dex(e.species))));
@@ -1350,7 +1351,7 @@ function monCard(e, p, outclassedBy) {
     e.shiny ? icon(SHINY_ICON, 'Shiny') : null, e.alpha ? icon(ALPHA_ICON, 'Alpha') : null,
     e.excluded ? tip(el('span', 'tag excl', '⛔'), 'Excluded') : outclassedBy ? titled(el('span', 'tag excl', 'Outclassed'), TIPS.Outclassed + ': Lv' + outclassedBy.level) : null,
     levelTag(e, p.atCap),
-    p.evoStatus === 'designated' ? tip(el('span', 'tag evo', '⟳ ' + (p.evoTarget != null ? kidName(p.evoTarget) : kids.slice(0, 2).map(kidName).join(' | ') + (kids.length > 2 ? ' +' + (kids.length - 2) : ''))), 'Evolving') : null,
+    p.evoStatus === 'designated' ? tip(el('span', 'tag evo', '⟳ ' + (p.evoTarget != null ? kidName(p.evoTarget) : kids.map(kidName).join(' | '))), 'Evolving') : null,
     p.evoStatus === 'terminal' ? tip(el('span', 'tag term', '✓ Done'), 'Done') : null,
     e.nature ? el('span', 'tag nat', e.nature) : null,
     e.ability ? titled(el('span', 'tag abl', prettyAbility(abl)), abilityEffects(abl)) : null));
@@ -1363,7 +1364,7 @@ function monCard(e, p, outclassedBy) {
 const removeEntry = id => { state.box = state.box.filter(x => x.id !== id); commit(); };
 
 let searchSig = null, searchResults = null, searchToken = 0, searchPhase = 'idle', strongest = null, workers = null;
-const isVertical = () => !!window.matchMedia?.('(max-width: 1050px)').matches;
+const isVertical = () => !!window.matchMedia('(max-width: 1050px)').matches;
 function chosenTeamResult() {
   if (!state.chosenTeam?.length) return null;
   const profiles = computeProfiles();
@@ -1381,8 +1382,8 @@ function renderTeams() {
   const results = searchTeamsForUI(), chosen = chosenTeamResult(), list = $('teamList');
   $('searchMeta').textContent = searchSig !== searchSignature() ? '⏳' : '';
   list.innerHTML = '';
-  if (collapsed) { list.appendChild(el('div', 'hint', results.length ? '★ ' + results[0].score.total.toFixed(1) : '⏳', chosen ? ' · ✓' : '')); return; }
-  if (strongest?.sig === searchSignature() && strongest.teams.length) list.appendChild(teamCard(strongest.teams[0], 'strongest'));
+  if (collapsed) { list.appendChild(el('div', 'hint', results.length ? '★ ' + results[0].score.total.toFixed(1) : searchPhase !== 'idle' ? '⏳' : '∅', chosen ? ' · ✓' : '')); return; }
+  if (strongest?.sig === searchSignature()) list.appendChild(teamCard(strongest.teams[0], 'strongest'));
   if (chosen) list.appendChild(teamCard(chosen, 'chosen'));
   results.forEach((r, i) => list.appendChild(teamCard(r, i)));
   if (!results.length) list.appendChild(el('div', 'empty', searchPhase !== 'idle' ? '⏳' : '∅'));
@@ -1392,7 +1393,7 @@ function renderTeams() {
 }
 function buildStrongest() {
   const sig = searchSignature(), teams = strongestTeams();
-  strongest = teams.length ? { sig, teams } : null;
+  strongest = { sig, teams };
   renderTeams();
 }
 function teamCard(r, rank) {
@@ -1467,7 +1468,7 @@ function becomeKid(e, k) {
   e.species = f ? f.baseId : k;
   e.form = f ? k : null;
   const choices = abilityChoicesOf(e);
-  if (e.ability && !choices.includes(e.ability)) e.ability = choices[0] || null;
+  if (e.ability && !choices.includes(e.ability)) e.ability = choices[0];
   normalizeForms(e);
   if (e.evoOverride?.length && ((e.evoOverride.length === 1 && (e.evoOverride[0] === e.species || e.evoOverride[0] === e.form)) || !evoChildrenOf(e.species, variantOf(e)).length)) e.evoOverride = null;
 }
@@ -1483,14 +1484,14 @@ function formChips(e, after) {
   const forms = tickableFormsFor(e), regional = isSeparateForm(formOf(e));
   if (!forms.length) return null;
   const toggle = fid => {
-    const set = new Set(e.avail || []);
+    const set = new Set(e.avail);
     if (set.delete(fid)) { if (e.form === fid) e.form = e.availBase ? null : [...set][0] || null; }
     else { set.add(fid); if (!isMegaFormId(fid) && !regional) e.form = fid; }
     e.avail = [...set];
     after();
   };
   return el('div', 'chip-row', chip('Base', e.availBase !== false, () => { e.availBase = e.availBase === false; if (e.availBase && !regional) e.form = null; after(); }),
-    ...forms.map(fm => chip(fm.label, (e.avail || []).includes(fm.id), () => toggle(fm.id))));
+    ...forms.map(fm => chip(fm.label, e.avail.includes(fm.id), () => toggle(fm.id))));
 }
 const shinyChips = (e, after) => [chip(el('span', null, icon(SHINY_ICON, 'Shiny'), ' Shiny'), e.shiny, () => { e.shiny = !e.shiny; after(); }),
   chip(el('span', null, icon(ALPHA_ICON, 'Alpha'), ' Alpha'), e.alpha, () => { e.alpha = !e.alpha; after(); })];
@@ -1506,7 +1507,7 @@ function renderEvoPicker(container, o) {
   const targets = finalEvoTargets(o.species, o.variant);
   if (targets.length < 2) return false;
   const ranked = suggestEvoTargets(o.species, o.variant, o.nature, o.excludeId);
-  const suggested = o.selfId != null ? evoSuggestionPlan().get(o.selfId) ?? ranked[0]?.id : suggestionForNewCopy(o.species, o.variant, o.nature);
+  const suggested = o.selfId != null ? evoSuggestionPlan().get(o.selfId) ?? ranked[0].id : suggestionForNewCopy(o.species, o.variant, o.nature);
   const sel = o.evoOverride?.length ? o.evoOverride.slice() : null;
   container.appendChild(el('div', 'chip-row', titled(chip('Auto', !sel, () => o.onChange(null)), 'Let the app pick the evolution · ✦ = its pick'), ...ranked.map(r => chip((r.id === suggested ? '✦ ' : '') + nameOfId(r.id), !sel || sel.includes(r.id), () => {
     const cur = sel || targets.slice(), at = cur.indexOf(r.id);
@@ -1568,10 +1569,10 @@ const PICKER_ROWS = [...DEX_DATA.species.map(s => ({ id: s[0], baseId: s[0], nam
   ...[...FORM_BY_ID.values()].filter(isSeparateForm).map(f => ({ id: f.id, baseId: f.baseId, name: f.label, types: f.types, sep: true }))];
 function pickerKey(ev) {
   if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-    ev.preventDefault?.();
+    ev.preventDefault();
     pickerCursor = Math.max(0, Math.min(pickerVisible.length - 1, pickerCursor + (ev.key === 'ArrowDown' ? 1 : -1)));
     renderPicker();
-  } else if (ev.key === 'Enter' && pickerVisible[pickerCursor]) { ev.preventDefault?.(); pickerVisible[pickerCursor](); }
+  } else if (ev.key === 'Enter' && pickerVisible[pickerCursor]) { ev.preventDefault(); pickerVisible[pickerCursor](); }
   else if (ev.key === 'Escape') { $('pickerSearch').value = ''; renderPicker(); }
 }
 function renderPicker() {
@@ -1581,7 +1582,7 @@ function renderPicker() {
   $('pickerFilters').innerHTML = '';
   for (const [k, label] of [['hideBox', 'Unboxed'], ['evolvable', 'Evolvable']]) {
     const c = chip(label, pickerFilters[k], () => { pickerFilters[k] = !pickerFilters[k]; renderPicker(); }, 'small');
-    c.onmousedown = ev => ev.preventDefault?.();
+    c.onmousedown = ev => ev.preventDefault();
     $('pickerFilters').appendChild(c);
   }
   const rank = r => { const n = r.name.toLowerCase(); return !q ? 0 : n.startsWith(q) ? 0 : n.includes(q) ? 1 : String(r.baseId).includes(q) ? 2 : r.types.some(t => t.includes(q)) ? 3 : -1; };
@@ -1595,7 +1596,7 @@ function renderPicker() {
     const pick = () => { Object.assign(pendingDraft, { species: r.baseId, form: r.sep ? r.id : null, avail: r.sep ? [r.id] : [] }); renderPicker(); };
     const row = on(el('div', 'picker-row' + (pickerVisible.length === pickerCursor ? ' sel' : ''), el('span', 'pd', dex(r.baseId)), el('span', 'pn', r.name),
       el('span', 'pf', ...r.types.map(typeBadge)), el('span', 'ps' + (n ? ' in' : ''), n ? '✓' + (n > 1 ? '×' + n : '') : '＋')), 'click', pick);
-    row.onmousedown = ev => ev.preventDefault?.();
+    row.onmousedown = ev => ev.preventDefault();
     pickerVisible.push(pick);
     $('pickerList').appendChild(row);
   }
@@ -1663,8 +1664,8 @@ function renderTabs() {
   for (const t of state.tabs) {
     const c = chip(t.name, t.id === state.activeId, () => switchTab(t.id), 'tab-chip');
     c.ondblclick = () => renameTab(t.id);
-    c.appendChild(titled(on(el('span', 'x', '✎'), 'click', ev => { ev.stopPropagation?.(); renameTab(t.id); }), 'Rename'));
-    if (state.tabs.length > 1) c.appendChild(titled(on(el('span', 'x', '×'), 'click', ev => { ev.stopPropagation?.(); deleteTab(t.id); }), 'Delete'));
+    c.appendChild(titled(on(el('span', 'x', '✎'), 'click', ev => { ev.stopPropagation(); renameTab(t.id); }), 'Rename'));
+    if (state.tabs.length > 1) c.appendChild(titled(on(el('span', 'x', '×'), 'click', ev => { ev.stopPropagation(); deleteTab(t.id); }), 'Delete'));
     $('tabbar').appendChild(c);
   }
   $('tabbar').appendChild(titled(chip('+', false, newTab), 'Tab'));
@@ -1673,7 +1674,7 @@ function switchTab(id) {
   if (id === state.activeId || !state.tabs.some(t => t.id === id)) return;
   state.activeId = id;
   searchToken++; searchPhase = 'idle'; searchResults = strongest = null;
-  uid = Math.max(0, ...state.box.map(x => x.id || 0)) + 1;
+  uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
   pendingDraft = freshDraft();
   commit();
   renderPicker();
@@ -1728,9 +1729,9 @@ function ensureWorkers() {
   if (workers) return workers;
   workers = [];
   try {
-    const n = Math.min(4, (navigator.hardwareConcurrency || 4) - 1), src = $('core')?.textContent;
-    if (n < 2 || !src || typeof Worker === 'undefined') return workers;
-    const url = URL.createObjectURL(new Blob([src + '\n' + WORKER_SHIM], { type: 'text/javascript' }));
+    const n = Math.min(4, (navigator.hardwareConcurrency || 4) - 1);
+    if (n < 2) return workers;
+    const url = URL.createObjectURL(new Blob([$('core').textContent + '\n' + WORKER_SHIM], { type: 'text/javascript' }));
     for (let i = 0; i < n; i++) workers.push(new Worker(url));
   } catch (e) { workers = []; }
   return workers;
@@ -1740,7 +1741,7 @@ function askWorker(w, msg, timeoutMs) {
     let done = false;
     const finish = v => { if (!done) { done = true; w.removeEventListener('message', listen); resolve(v); } };
     const listen = ev => {
-      const d = ev.data || {};
+      const d = ev.data;
       if (d.run !== msg.run || d.shard !== msg.shard) return;
       finish(d.ok ? d.teams.map(t => ({ team: t.team.map(([id, form]) => ({ e: state.box.find(x => x.id === id), form: form || null })).filter(x => x.e) })) : null);
     };
@@ -1760,7 +1761,7 @@ async function runSearchPipeline() {
   const jobs = ensureWorkers().map((w, shard) => askWorker(w, { box: state.box, settings: state.settings, run: token, shard, seed: (Date.now() ^ (shard * 2654435761)) >>> 0, deadlineMs: 900 }, 9000));
   const local = await driveAsync(searchTeamsGen({ deadlineMs: 600 }), token), remote = await Promise.all(jobs);
   if (token !== searchToken || searchSignature() !== sig) return handOver();
-  searchResults = mergeTeams([fast, local || [], ...remote.filter(Boolean)]);
+  searchResults = mergeTeams([fast, local, ...remote.filter(Boolean)]);
   searchPhase = 'idle';
   renderTeams();
 }
@@ -1805,21 +1806,14 @@ const POKER_NAME_ALIASES = {
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 const nat3 = raw => raw < 252 ? raw : (GEN3_DELTAS[raw - 277] != null ? raw + GEN3_DELTAS[raw - 277] : 0);
-const RATES = DEX_DATA.growth?.rateById || {};
+const RATES = DEX_DATA.growth.rateById;
 function levelFromExp(exp, nat) {
-  const curve = DEX_DATA.growth?.curves?.[RATES[nat] || 'medium'] || [];
+  const curve = DEX_DATA.growth.curves[RATES[nat]];
   let lvl = 1;
   curve.forEach((x, i) => { if (exp >= x) lvl = i + 1; });
   return lvl;
 }
-const ivsOf = w => [w & 31, (w >> 5) & 31, (w >> 10) & 31, (w >> 20) & 31, (w >> 25) & 31, (w >> 15) & 31];
 const natureIdxOf = (pid, flag) => { const idx = (pid % 25) ^ ((flag >> 3) & 0x1F); return idx < 25 ? idx : pid % 25; };
-function checksums(b, o) {
-  let a = 0, x = 0;
-  for (let i = 0; i < 12; i++) { const v = u32(b, o + 0x20 + i * 4); a = (a + (v & 0xFFFF) + (v >>> 16)) & 0xFFFF; x = (x + v + (v >>> 16)) >>> 0; }
-  const want = u16(b, o + 0x1C);
-  return (a === want ? 1 : 0) | ((x & 0xFFFF) === want ? 2 : 0);
-}
 function decryptPK3(b, o) {
   const pid = u32(b, o), seed = (pid ^ u32(b, o + 4)) >>> 0;
   for (let i = 0; i < 48; i++) b[o + 0x20 + i] ^= (seed >>> (8 * (i & 3))) & 0xFF;
@@ -1831,31 +1825,33 @@ function decryptPK3(b, o) {
     perm[j] = perm[i];
     slotOf[perm[i]] = j;
   }
-  return checksums(b, o);
+  let sum = 0;
+  for (let i = 0; i < 24; i++) sum = (sum + u16(b, o + 0x20 + i * 2)) & 0xFFFF;
+  return sum === u16(b, o + 0x1C);
 }
-const abilityNameFor = (nat, form, slot) => { const list = (FORM_BY_ID.get(form) || SPECIES_BY_ID.get(nat))?.abilities?.filter(a => !a.startsWith('H:')) || []; return list[slot] || list[0] || null; };
+const abilityNameFor = (nat, form, slot) => { const list = (FORM_BY_ID.get(form) ?? SPECIES_BY_ID.get(nat)).abilities.filter(a => !a.startsWith('H:')); return list[slot] || list[0]; };
 function tableResolver(identityMax, map) {
-  return { resolve: i => i <= identityMax ? i : map.get(i)?.nat || 0, formOf: i => i <= identityMax ? null : FORM_BY_ID.has(map.get(i)?.form) ? map.get(i).form : null };
+  return { resolve: i => i <= identityMax ? i : map.get(i)?.nat ?? 0, formOf: i => i <= identityMax ? null : FORM_BY_ID.has(map.get(i)?.form) ? map.get(i).form : null };
 }
 function speciesResolver(mode) {
   if (mode === 'vanilla') return { resolve: nat3, formOf: () => null };
-  if (mode === 'custom') return customTable ? tableResolver(customTable.identityMax, customTable.map) : speciesResolver('vanilla');
+  if (mode === 'custom') return tableResolver(customTable.identityMax, customTable.map);
   const map = new Map();
-  for (const row of [...(DEX_DATA.expansion?.table || []), ...Object.values(HACK_ADDITIONS).flat()]) map.set(row[0], { nat: row.length > 3 ? 0 : row[1], form: row.length === 3 ? row[2] : null });
-  return tableResolver(DEX_DATA.expansion?.identityMax || 905, map);
+  for (const row of [...DEX_DATA.expansion.table, ...Object.values(HACK_ADDITIONS).flat()]) map.set(row[0], { nat: row.length > 3 ? 0 : row[1], form: row.length === 3 ? row[2] : null });
+  return tableResolver(DEX_DATA.expansion.identityMax, map);
 }
 function scanGen1(b) {
   const out = [], TYPES = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 26]);
   if (b.length < 0x8000) return out;
   const at = (o, lvlOff) => {
     const nat = GEN1_INT_TO_NAT[b[o]], level = b[o + lvlOff];
-    if (o + 33 > b.length || !nat || nat > 151 || level < 2 || level > 100 || !TYPES.has(b[o + 5]) || !TYPES.has(b[o + 6])) return;
+    if (!nat || level < 2 || level > 100 || !TYPES.has(b[o + 5]) || !TYPES.has(b[o + 6])) return;
     for (let m = 0; m < 4; m++) if (b[o + 8 + m] > 165 && b[o + 8 + m] !== 255) return;
     const ot = u16(b, o + 12), iv = u16(b, o + 27);
     out.push({ nat, level, nature: null, srcKey: ot || iv ? 'g1:' + ot + ':' + iv : null });
   };
   for (let box = 0; box < 12; box++) for (let s = 0; s < 20; s++) at(0x4000 + box * 660 + s * 33, 3);
-  for (let i = 0; i < Math.min(b[0x2F2C] || 0, 6); i++) at(0x2F41 + i * 44, 33);
+  for (let i = 0; i < Math.min(b[0x2F2C], 6); i++) at(0x2F41 + i * 44, 33);
   return out;
 }
 function scanGen3(b) {
@@ -1863,8 +1859,7 @@ function scanGen3(b) {
   let last = -Infinity;
   for (let o = 0; o + 80 <= b.length; o++) {
     if (!u32(b, o) || o < last + 80) continue;
-    const mask = checksums(b, o) || decryptPK3(b.slice(o, o + 80), 0);
-    if (mask) { out.push({ off: o, pid: u32(b, o), mask }); last = o; }
+    if (decryptPK3(b.slice(o, o + 80), 0)) { out.push({ off: o, pid: u32(b, o) }); last = o; }
   }
   return out;
 }
@@ -1872,16 +1867,16 @@ function decodeMon3(b, rec, mode, resolver) {
   const c = b.slice(rec.off, rec.off + 80);
   decryptPK3(c, 0);
   const raw = u16(c, 0x20) & 0x7FF, nat = resolver.resolve(raw), exp = mode !== 'vanilla';
-  if (!nat || nat > 1025) return { nat: 0, raw };
+  if (!nat) return null;
   const form = resolver.formOf(raw), oid = u32(c, 4), ivw = u32(c, 0x48);
-  const flag = exp ? ((c[0x12] === 0xFF || !(c[0x12] & 7) || (c[0x12] & 7) > 6) ? c[0x14] : c[0x12]) : 0;
-  return { nat, raw, form, level: levelFromExp(exp ? u32(c, 0x24) & 0x1FFFFF : u32(c, 0x24), nat), nature: NATURE_NAMES[exp ? natureIdxOf(rec.pid, flag) : rec.pid % 25],
+  const flag = exp ? (!(c[0x12] & 7) || (c[0x12] & 7) > 6 ? c[0x14] : c[0x12]) : 0;
+  return { nat, raw, form, level: levelFromExp(exp ? u32(c, 0x24) & 0x1FFFFF : u32(c, 0x24), nat), nature: NATURE_NAMES[natureIdxOf(rec.pid, flag)],
     shiny: (((rec.pid >>> 16) ^ (oid >>> 16)) & 0xFFFF) < 8, ability: abilityNameFor(nat, form, ivw >>> 31), srcKey: 'g3:' + rec.pid + ':' + oid };
 }
 function decodePlainBoxMon(s, o, resolver) {
   if (!(s[o + 0x15] & 2)) return null;
-  const pid = u32(s, o), oid = u32(s, o + 4), raw = u16(s, o + 0x20) & 0x7FF, nat = raw && resolver.resolve(raw);
-  if (!nat || nat > 1025) return null;
+  const pid = u32(s, o), oid = u32(s, o + 4), raw = u16(s, o + 0x20) & 0x7FF, nat = resolver.resolve(raw);
+  if (!nat) return null;
   const form = resolver.formOf(raw), level = levelFromExp(u32(s, o + 0x24) & 0xFFFFFF, nat), ivw = u32(s, o + 0x28);
   return { nat, raw, level, form, nature: NATURE_NAMES[natureIdxOf(pid, s[o + 0x14])], shiny: !!(s[o + 0x1F] & 0x40) || ((((pid >>> 16) ^ (oid >>> 16)) & 0xFFFF) < 8),
     ability: abilityNameFor(nat, form, ivw >>> 31), srcKey: pid || oid ? 'sg:' + pid + ':' + oid : null };
@@ -1896,20 +1891,21 @@ function scanSoulgold(b) {
     if (!newest.has(id) || u32(b, o + FOOT + 8) > u32(b, newest.get(id) * SECTOR + FOOT + 8)) newest.set(id, i);
   }
   if (newest.size < 2) return [];
-  const store = new Uint8Array(9 * DATA), storeSectors = new Set(), resolver = speciesResolver('expansion'), out = [], keys = new Set();
-  for (let k = 0; k < 9; k++) if (newest.has(5 + k)) { const p = newest.get(5 + k); storeSectors.add(p); store.set(b.slice(p * SECTOR, p * SECTOR + DATA), k * DATA); }
+  const store = new Uint8Array(9 * DATA), resolver = speciesResolver('expansion'), out = [], keys = new Set();
+  for (let k = 0; k < 9; k++) if (newest.has(5 + k)) { const p = newest.get(5 + k); store.set(b.slice(p * SECTOR, p * SECTOR + DATA), k * DATA); }
   const push = m => {
-    const key = m && (m.srcKey || '') + '|' + m.nat + '|' + m.level + '|' + (m.nature || '') + (m.shiny ? '|s' : '');
-    if (!m || keys.has(key)) return;
+    if (!m) return;
+    const key = (m.srcKey || '') + '|' + m.nat + '|' + m.level + '|' + m.nature + (m.shiny ? '|s' : '');
+    if (keys.has(key)) return;
     keys.add(key);
     const base = m.form && out.find(x => x.nat === m.nat && x.form === null);
-    if (base) { (base.avail ||= []).push(m.form); base.level = Math.max(base.level || 0, m.level); } else out.push(m);
+    if (base) { (base.avail ||= []).push(m.form); base.level = Math.max(base.level, m.level); } else out.push(m);
   };
   for (let s = 0; s < 450; s++) push(decodePlainBoxMon(store, 4 + s * 76, resolver));
-  const recOk = o => o + 96 <= b.length && u32(b, o) && (b[o + 0x15] & 2) && (n => n && n <= 1025 && levelFromExp(u32(b, o + 0x24) & 0xFFFFFF, n) === b[o + 80])(resolver.resolve(u16(b, o + 0x20) & 0x7FF));
+  const recOk = o => u32(b, o) && (b[o + 0x15] & 2) && (n => n && levelFromExp(u32(b, o + 0x24) & 0xFFFFFF, n) === b[o + 80])(resolver.resolve(u16(b, o + 0x20) & 0x7FF));
   for (let k = 0; k <= 4; k++) {
     const p = newest.get(k);
-    if (p === undefined || storeSectors.has(p)) continue;
+    if (p === undefined) continue;
     for (let o = p * SECTOR; o + 4 <= p * SECTOR + DATA; o++) {
       const cnt = u32(b, o);
       if (cnt < 1 || cnt > 6 || o + 4 + cnt * 96 > p * SECTOR + DATA) continue;
@@ -1924,16 +1920,11 @@ function decodeSav(b, mode) {
   if (mode === 'soulgold') return scanSoulgold(b);
   if (mode === 'gen1') return scanGen1(b);
   const resolver = speciesResolver(mode);
-  return scanGen3(b).map(r => decodeMon3(b, r, mode, resolver)).filter(m => m.nat);
+  return scanGen3(b).map(r => decodeMon3(b, r, mode, resolver)).filter(Boolean);
 }
 function parseSav(b) {
   if (scanSoulgold(b).length) return 'soulgold';
-  const recs = scanGen3(b);
-  if (recs.length) {
-    const only = m => recs.filter(r => r.mask === m).length;
-    if (only(2) > only(1)) return 'expansion';
-    return decodeSav(b, 'expansion').length > decodeSav(b, 'vanilla').length ? 'expansion' : 'vanilla';
-  }
+  if (scanGen3(b).length) return decodeSav(b, 'expansion').length > decodeSav(b, 'vanilla').length ? 'expansion' : 'vanilla';
   return scanGen1(b).length >= 2 ? 'gen1' : null;
 }
 let savBuf = null, savMode = null, savMons = [], customTable = null;
@@ -1966,18 +1957,18 @@ function findBoxMatch(m) {
   return !m.srcKey && keyless.find(b => b.level === m.level && b.form === (m.form || null)) || null;
 }
 function applySavUpdate(e, m) {
-  const evolved = e.species !== m.nat || (e.form || null) !== (m.form || null);
-  e.srcKey ||= m.srcKey || null;
+  const form = m.form || null, evolved = e.species !== m.nat || e.form !== form;
+  e.srcKey ||= m.srcKey;
   e.species = m.nat;
-  e.form = FORM_BY_ID.has(m.form) ? m.form : null;
-  if (m.level != null) setLevel(e, m.level);
+  e.form = form;
+  setLevel(e, m.level);
   e.nature = m.nature || e.nature;
   e.ability ||= m.ability || null;
   if (m.shiny != null) e.shiny = !!m.shiny;
   if (evolved) {
     e.avail = e.form ? [e.form] : [];
     const choices = abilityChoicesOf(e);
-    if (e.ability && !choices.includes(e.ability)) e.ability = choices[0] || null;
+    if (e.ability && !choices.includes(e.ability)) e.ability = choices[0];
   }
 }
 function renderSavPreview() {
@@ -1986,30 +1977,22 @@ function renderSavPreview() {
   const uniq = [...new Map(savMons.map(m => [(m.srcKey || '') + '|' + m.nat + '|' + m.level + '|' + (m.nature || '') + '|' + (m.form || ''), m]).reverse()).values()].reverse();
   if (savMode !== 'gen1') body.appendChild(el('div', 'chip-row', ...Object.entries(SAV_MODES).filter(([k]) => k !== 'custom' || customTable)
     .map(([k, label]) => chip(label, savMode === k, () => { savMode = k; savMons = decodeSav(savBuf, k); renderSavPreview(); }))));
-  const fix = m => {
-    const i = Object.assign(el('input'), { type: 'text', placeholder: '?' });
-    i.setAttribute('list', 'savFixList');
-    return on(i, 'change', () => { const hit = LABEL_TO_ENTRY.get(i.value.trim().toLowerCase()); if (hit) { m.nat = hit.species; m.form = hit.form; renderSavPreview(); } });
-  };
   const rows = uniq.map(m => {
-    const sp = SPECIES_BY_ID.get(m.nat), skip = btn('Skip', () => { m.skip = true; tr.remove(); });
-    const tr = el('tr', null, sp ? el('td', null, (FORM_BY_ID.get(m.form)?.label || sp.name) + (m.shiny ? ' ✨' : '')) : el('td', 'unk', '? ' + m.raw, fix(m)),
+    const skip = btn('Skip', () => { m.skip = true; tr.remove(); });
+    const tr = el('tr', null, el('td', null, (m.form ? FORM_BY_ID.get(m.form).label : SPECIES_BY_ID.get(m.nat).name) + (m.shiny ? ' ✨' : '')),
       el('td', null, m.level), el('td', null, m.nature || '—'), el('td', null, m.ability ? prettyAbility(m.ability) : '—'),
       el('td', null, m.level > tgt() ? 'Over' : m.level === tgt() ? 'Cap' : 'Behind'), el('td', null, findBoxMatch(m) ? '↻ ' : '', skip));
     return tr;
   });
-  const list = el('datalist');
-  list.id = 'savFixList';
-  for (const { species, form } of LABEL_TO_ENTRY.values()) list.appendChild(Object.assign(el('option'), { value: form ? FORM_BY_ID.get(form).label : SPECIES_BY_ID.get(species).name }));
   body.append(el('div', 'hint', uniq.length + ' · ' + (SAV_MODES[savMode] || savMode)),
-    el('table', null, el('thead', null, el('tr', null, ...['Species', 'Lv', 'Nature', 'Ability', 'Cap', ''].map(h => el('th', null, h)))), el('tbody', null, ...rows)), list,
+    el('table', null, el('thead', null, el('tr', null, ...['Species', 'Lv', 'Nature', 'Ability', 'Cap', ''].map(h => el('th', null, h)))), el('tbody', null, ...rows)),
     el('div', 'actions', btn('Cancel', closeModal, 'sec'), btn('Add ' + uniq.length, () => {
       let added = 0, updated = 0;
       for (const m of uniq) {
-        if (m.skip || !SPECIES_BY_ID.has(m.nat)) continue;
+        if (m.skip) continue;
         const hit = findBoxMatch(m);
         if (hit) { applySavUpdate(hit, m); updated++; continue; }
-        addToBox({ species: m.nat, form: FORM_BY_ID.has(m.form) ? m.form : null, avail: m.avail, level: m.level, nature: m.nature, ability: m.ability, shiny: m.shiny, srcKey: m.srcKey });
+        addToBox({ species: m.nat, form: m.form || null, avail: m.avail, level: m.level, nature: m.nature, ability: m.ability, shiny: m.shiny, srcKey: m.srcKey });
         added++;
       }
       commit();
@@ -2033,13 +2016,13 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v138'; const BUILD_TS = '2026-12-05';
+const BUILD_VER = 'v139'; const BUILD_TS = '2026-12-06';
 load();
-uid = Math.max(0, ...state.box.map(x => x.id || 0)) + 1;
+uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();
 renderPicker();
 let lastVertical = isVertical();
-window.addEventListener?.('resize', () => { if (isVertical() !== lastVertical) { lastVertical = !lastVertical; renderTeams(); } });
+window.addEventListener('resize', () => { if (isVertical() !== lastVertical) { lastVertical = !lastVertical; renderTeams(); } });
 $('buildStamp').textContent = BUILD_VER + ' ' + BUILD_TS;
 </script>
 </body>
