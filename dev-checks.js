@@ -15,7 +15,7 @@ function boot(store) {
   const cache = new Map();
   const doc = { createElement: t => mkEl(t), createTextNode: t => { const n = mkEl('#text'); n.textContent = t; return n; }, getElementById: id => { if (!cache.has(id)) { const n = mkEl('div'); if (id === 'core') n.textContent = coreText; cache.set(id, n); } return cache.get(id); }, body: mkEl('body') };
   return new Function('document', 'localStorage', 'window', code + `
-;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchSig: () => searchSig, searchCache: () => searchResults, searchTeamsForUI, ensureWorkers, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, tickableFormsFor, variantFormsOf, abilityKeyFor, typesOf, defMults, offBest, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility: (e, f) => !!setsWeather(e, f), setsTerrainAbility: (e, f) => !!setsTerrain(e, f), identKeyOf, effMaxTerminal: p => p.autoTermCap };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
+;return { state, getState: () => state, save, load, migrateEntry, evolveEntry, mergeSettings, computeProfiles, scoreTeam, searchTeams, searchSig: () => searchSig, searchCache: () => searchResults, searchTeamsForUI, ensureWorkers, WORKER_SHIM, newTab, setActiveTab: (id) => { state.activeId = id; linkTab(); }, switchTab, strongestTeams, renderTeams, SPECIES_BY_ID, teamKeyOf, sharedSlots, ABILITY_DEFS, outclassedCopies, levelOf, setLevel, evoSuggestionPlan, suggestionForNewCopy, FORMS_BY_BASE, FORM_BY_ID, isSeparateForm, tickableFormsOf, speciesResolver, ALL_TYPES, buildStrongest, strongestState: () => strongest, renderEvoPicker, renderAll, searchSignature, openTeamLevels, openMassEdit, closeModal, doc: document, isRunning: () => searchPhase !== 'idle', askWorker, chosenTeamResult, openSavImport, renderSavPreview, setSav: (mode, mons, table) => { savMode = mode; savMons = mons; customTable = table; savBuf = new Uint8Array(4); }, savState: () => ({ savBuf, customTable, savMons, savMode }), openOverlay: () => openOverlay, normalizeForms, tickableFormsFor, variantFormsOf, abilityKeyFor, typesOf, defMults, offBest, openEdit, typeIdx: t => ALL_TYPES.indexOf(t), effectiveStats, evoChildrenOf, setsWeatherAbility: (e, f) => !!setsWeather(e, f), setsTerrainAbility: (e, f) => !!setsTerrain(e, f), identKeyOf, effMaxTerminal: p => p.autoTermCap };`)(doc, store, { matchMedia: () => ({ matches: false }), addEventListener() {} });
 }
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { c ? pass++ : fail++; console.log((c ? '  PASS ' : '  FAIL ') + n + (d !== undefined ? ' :: ' + JSON.stringify(d) : '')); };
@@ -182,6 +182,27 @@ console.log('--- consistency fixes from the rebuild ---');
   const t = api.searchTeams({ deadlineMs: 200 })[0].team;
   ok('a full evolved cap fields the largest legal team (two evolving + two evolved)', t.length === 4 && t.filter(x => x.e.id > 2).length === 2, t.map(x => x.e.id));
   api.state.box = [];
+}
+
+console.log('--- tab isolation ---');
+{
+  const mon = (id, sp, extra) => Object.assign({ id, species: sp, form: null, avail: [], availBase: true, pinned: false, excluded: false, level: 30, nature: null, ability: null, shiny: false, alpha: false }, extra || {});
+  const boxA = () => [mon(1, 36, { avail: [10278] }), mon(2, 61, { evoOverride: [186] }), mon(3, 6), mon(4, 9), mon(5, 3), mon(6, 130), mon(7, 248)];
+  const boxB = () => [mon(1, 36), mon(2, 61), mon(3, 35), mon(4, 60), mon(5, 25), mon(6, 133), mon(7, 147)];
+  const tabs = () => [{ id: 1, name: 'A', settings: api.mergeSettings({ levelTarget: 50 }), box: boxA() }, { id: 2, name: 'B', settings: api.mergeSettings({}), box: boxB() }];
+  const read = a => { const P = a.computeProfiles(); return JSON.stringify([[...P.values()].map(p => p.variants.map(v => [v.form, v.potential, v.monScore])), a.searchTeams({ deadlineMs: 150, seed: 5 }).map(r => r.score.total)]); };
+  const s1 = (() => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; })();
+  const alone = boot(s1);
+  alone.state.tabs = tabs().slice(1); alone.setActiveTab(2);
+  const base = read(alone);
+  const mixed = boot(s1);
+  mixed.state.tabs = tabs(); mixed.setActiveTab(1);
+  read(mixed); mixed.strongestTeams();
+  mixed.switchTab(2);
+  ok('a tab scores the same whatever another tab holds', read(mixed) === base);
+  ok('switching tabs drops the other tab results', mixed.searchCache() == null);
+  mixed.switchTab(1); read(mixed); mixed.switchTab(2);
+  ok('switching back and forth changes nothing', read(mixed) === base);
 }
 
 console.log('--- parallel plumbing ---');

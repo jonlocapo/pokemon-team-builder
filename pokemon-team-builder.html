@@ -809,12 +809,7 @@ function autoEvoStats(profiles) {
 }
 const searchSignature = () => JSON.stringify([state.box, state.settings.factors, state.settings.levelTarget, state.settings.weights, typeChartEra()]);
 let profCache = { sig: null, profiles: null };
-const POTENTIAL = new Map();
-function finalEvoBst(e) {
-  const key = e.species + '|' + (e.form || '') + '|' + (e.evoOverride || '');
-  if (!POTENTIAL.has(key)) POTENTIAL.set(key, Math.max(bstOfId(e.form || e.species), ...[...descendantsOfEntry(e)].map(bstOfId)));
-  return POTENTIAL.get(key);
-}
+const finalEvoBst = e => Math.max(bstOfId(e.form || e.species), ...[...descendantsOfEntry(e)].map(bstOfId));
 function computeProfiles() {
   for (const e of state.box) migrateEntry(e);
   const sig = searchSignature();
@@ -1642,6 +1637,7 @@ function renderTabs() {
 function switchTab(id) {
   if (id === state.activeId || !state.tabs.some(t => t.id === id)) return;
   state.activeId = id;
+  searchToken++; searchPhase = 'idle'; searchResults = strongest = null;
   uid = Math.max(0, ...state.box.map(x => x.id || 0)) + 1;
   pendingDraft = freshDraft();
   commit();
@@ -2002,7 +1998,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v134'; const BUILD_TS = '2026-12-05';
+const BUILD_VER = 'v135'; const BUILD_TS = '2026-12-05';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id || 0)) + 1;
 renderAll();
