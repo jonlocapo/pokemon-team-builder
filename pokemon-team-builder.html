@@ -272,7 +272,7 @@ const TYPE_CHART = {
 const ALL_TYPES = Object.keys(TYPE_CHART);
 const TYPE_CHARTS = { current: 'Gen 6+', 'gen2-5': 'Gen 2–5', gen1: 'Gen 1' };
 const GEN1_CHART = { ghost: { psychic: 0 }, bug: { poison: 2 }, poison: { bug: 2 }, ice: { fire: 1 } };
-const typeChartEra = () => TYPE_CHARTS[state.settings?.typeChart] ? state.settings.typeChart : 'current';
+const typeChartEra = () => TYPE_CHARTS[state.settings.typeChart] ? state.settings.typeChart : 'current';
 function typeExists(t) {
   const era = typeChartEra();
   return era === 'current' || (t !== 'fairy' && (era !== 'gen1' || (t !== 'dark' && t !== 'steel')));
@@ -376,7 +376,7 @@ const FORMS_BY_BASE = new Map();
 for (const f of FORM_BY_ID.values()) FORMS_BY_BASE.set(f.baseId, [...(FORMS_BY_BASE.get(f.baseId) || []), f]);
 const LINE_ROOT = (() => {
   const adj = new Map(), link = (a, b) => { for (const [x, y] of [[a, b], [b, a]]) adj.set(x, [...(adj.get(x) || []), y]); };
-  for (const [id, , , , , evo] of DEX_DATA.species) for (const kids of Object.values(evo || {})) for (const k of kids) link(id, k);
+  for (const [id, , , , , evo] of DEX_DATA.species) for (const kids of Object.values(evo)) for (const k of kids) link(id, k);
   const root = new Map();
   for (const [id] of DEX_DATA.species) {
     if (root.has(id)) continue;
@@ -387,7 +387,7 @@ const LINE_ROOT = (() => {
   }
   return root;
 })();
-const lineRoot = sp => LINE_ROOT.get(sp) ?? sp;
+const lineRoot = sp => LINE_ROOT.get(sp);
 const SEPARATE_KINDS = ['alola', 'galar', 'hisui', 'paldea', 'starter', 'fixed'];
 const isSeparateForm = f => !!f && SEPARATE_KINDS.includes(f.kind);
 const isMegaFormId = id => FORM_BY_ID.get(id)?.kind === 'mega';
@@ -398,9 +398,9 @@ function formFitsEntry(e, f) {
   return (isSeparateForm(own) ? own.variant : '') === (g.variant || '') && (!g.ability || bare(e.ability) === g.ability);
 }
 const tickableFormsFor = e => tickableFormsOf(e.species).filter(f => formFitsEntry(e, f));
-const nameOfId = id => SPECIES_BY_ID.get(id)?.name ?? FORM_BY_ID.get(id)?.label ?? String(id);
-const statsOfId = id => (SPECIES_BY_ID.get(id) || FORM_BY_ID.get(id))?.stats;
-const bstOfId = id => (statsOfId(id) || []).reduce((a, b) => a + b, 0);
+const nameOfId = id => SPECIES_BY_ID.get(id)?.name ?? FORM_BY_ID.get(id).label;
+const statsOfId = id => (SPECIES_BY_ID.get(id) ?? FORM_BY_ID.get(id)).stats;
+const bstOfId = id => statsOfId(id).reduce((a, b) => a + b, 0);
 
 const BASE_FORM = Symbol('base');
 const formOf = e => (e.form ? FORM_BY_ID.get(e.form) : null);
@@ -422,10 +422,10 @@ const abilitiesOf = (e, form) => formArg(e, form)?.abilities || speciesOf(e).abi
 const abilityChoicesOf = e => abilitiesOf(e, isSeparateForm(formOf(e)) ? undefined : BASE_FORM);
 const dispName = (e, form) => formArg(e, form)?.label || speciesOf(e).name;
 function abilityKeyFor(e, form) {
-  if (!e?.ability) return '';
+  if (!e.ability) return '';
   const f = formArg(e, form);
   if (!f || (f.id === e.form && isSeparateForm(f))) return bare(e.ability);
-  return FORM_GATES[f.id]?.ability || (f.abilities?.length ? bare(f.abilities[0]) : bare(e.ability));
+  return FORM_GATES[f.id]?.ability || (f.abilities.length ? bare(f.abilities[0]) : bare(e.ability));
 }
 function abilityDef(e, form, fld = NOFIELD) {
   const key = abilityKeyFor(e, form), base = ABILITY_DEFS[key];
@@ -465,12 +465,12 @@ function effectiveStats(e, form, fld = NOFIELD) {
   applyWeather(base, e, form, fld);
   return base;
 }
-function realStats(e, form, level, ivs = 15) {
+function realStats(e, form, level) {
   const base = statsOf(e, form).slice(), nat = NATURES[e.nature];
   applyAbility(base, abilityDef(e, form), typesOf(e, form));
   applyWeather(base, e, form, NOFIELD);
   return base.map((b, i) => {
-    let v = Math.floor((2 * b + ivs) * level / 100) + (i ? 5 : level + 10);
+    let v = Math.floor((2 * b + 15) * level / 100) + (i ? 5 : level + 10);
     if (i && nat?.up === STAT_NAMES[i]) v = Math.floor(v * 1.1);
     if (i && nat?.down === STAT_NAMES[i]) v = Math.floor(v * 0.9);
     return v;
@@ -515,7 +515,7 @@ function setLevel(e, v) {
   const n = clampNum(v, 1, 100, null);
   e.level = n ?? (Number.isInteger(e.level) && e.level >= 1 && e.level <= 100 ? e.level : null);
 }
-const levelOf = e => (Number.isInteger(e?.level) ? e.level : null);
+const levelOf = e => (Number.isInteger(e.level) ? e.level : null);
 const DEFAULT_SETTINGS = () => ({
   levelTarget: 25, levelStep: 5, typeChart: 'current', teamCollapsed: true,
   weights: { stats: 100, statBalance: 40, typing: 60, typeBalance: 45, offense: 55, capEvo: 30 },
@@ -534,8 +534,9 @@ const state = {
   get box() { return this.tab.box; }, set box(v) { this.tab.box = v; },
   get chosenTeam() { return Array.isArray(this.tab.chosenTeam) ? this.tab.chosenTeam : null; }, set chosenTeam(v) { this.tab.chosenTeam = v; },
 };
-function mergeSettings(saved = {}) {
-  const def = DEFAULT_SETTINGS(), s = saved || {};
+function mergeSettings(s) {
+  const def = DEFAULT_SETTINGS();
+  s = s || {};
   const out = { ...def, levelTarget: clampNum(s.levelTarget, 1, 100, def.levelTarget), levelStep: clampNum(s.levelStep, 1, 50, def.levelStep),
     typeChart: TYPE_CHARTS[s.typeChart] ? s.typeChart : def.typeChart, teamCollapsed: s.teamCollapsed !== false, weights: {}, factors: {} };
   for (const k in def.weights) out.weights[k] = clampNum(s.weights?.[k], 0, 400, def.weights[k], false);
@@ -549,7 +550,7 @@ function mergeSettings(saved = {}) {
 }
 const COSMETIC_MEGA = { 10318: 10317, 10323: 10322, 10324: 10322 };
 function migrateEntry(e) {
-  if (!e || typeof e !== 'object') return e;
+  if (e.form == null && FORM_BY_ID.has(e.species)) e.form = e.species;
   e.form = COSMETIC_MEGA[e.form] || e.form;
   e.avail = [...new Set((Array.isArray(e.avail) ? e.avail : e.form ? [e.form] : []).map(id => COSMETIC_MEGA[id] || id))];
   for (const k of ['shiny', 'alpha', 'pinned', 'excluded']) e[k] = !!e[k];
@@ -573,20 +574,19 @@ function migrateEntry(e) {
     e.evoOverride = own.length ? own : null;
   }
   if (!e.abilityHealed && e.ability && speciesOf(e)) {
-    const f0 = formOf(e), list = a => (a || []).map(bare);
+    const f0 = formOf(e), list = a => a.map(bare);
     const baseAbs = list(speciesOf(e).abilities), cur = bare(e.ability);
-    if (!isSeparateForm(f0) && !baseAbs.includes(cur) && tickableFormsOf(e.species).some(f => list(f.abilities).includes(cur))) e.ability = speciesOf(e).abilities[0] || null;
-    if (isSeparateForm(f0) && !list(f0.abilities).includes(cur) && baseAbs.includes(cur)) e.ability = f0.abilities[0] || null;
+    if (!isSeparateForm(f0) && !baseAbs.includes(cur) && tickableFormsOf(e.species).some(f => list(f.abilities).includes(cur))) e.ability = speciesOf(e).abilities[0];
+    if (isSeparateForm(f0) && !list(f0.abilities).includes(cur) && baseAbs.includes(cur)) e.ability = f0.abilities[0];
   }
   e.abilityHealed = true;
   e.ivs = null; e.evs = null;
   return e;
 }
 function normalizeForms(e) {
-  if (e.form != null && !FORM_BY_ID.get(e.form)) e.form = null;
   const regional = isSeparateForm(formOf(e));
   if (e.form != null && !regional && !formFitsEntry(e, formOf(e))) e.form = null;
-  e.avail = [...new Set((Array.isArray(e.avail) ? e.avail : []).filter(fid => {
+  e.avail = [...new Set(e.avail.filter(fid => {
     const f = FORM_BY_ID.get(fid);
     return f && f.baseId === e.species && (fid === e.form || (!isSeparateForm(f) && formFitsEntry(e, f)));
   }))];
@@ -594,7 +594,7 @@ function normalizeForms(e) {
   if (!regional && !e.avail.length) e.availBase = true;
   return e;
 }
-const normalizeBox = box => (Array.isArray(box) ? box : []).map(migrateEntry).filter(e => e && typeof e === 'object' && (SPECIES_BY_ID.has(e.species) || FORM_BY_ID.has(e.species)));
+const normalizeBox = box => box.filter(e => e && typeof e === 'object').map(migrateEntry).filter(e => SPECIES_BY_ID.has(e.species));
 const STORAGE_KEY = 'pkmnTeamBuilder_v2';
 function tabsFrom(s) {
   const raw = Array.isArray(s?.tabs) ? s.tabs.filter(t => Array.isArray(t?.box)) : Array.isArray(s?.box) ? [s] : Array.isArray(s?.state?.box) ? [s.state] : [];
@@ -602,7 +602,7 @@ function tabsFrom(s) {
 }
 function save() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ tabs: state.tabs, activeId: state.activeId })); } catch (e) {}
-  if (typeof onSaved === 'function') onSaved();
+  onSaved();
 }
 function load() {
   let s = null;
@@ -618,18 +618,17 @@ const linkTab = () => { state.activeId = state.tab.id; };
 
 function withChildForms(ids) {
   const out = ids.slice();
-  for (const k of ids) for (const fm of FORMS_BY_BASE.get(k) || []) if (fm.kind === 'gender' && !out.includes(fm.id)) out.push(fm.id);
+  for (const k of ids) for (const fm of FORMS_BY_BASE.get(k) || []) if (fm.kind === 'gender') out.push(fm.id);
   return out;
 }
 const REGIONS = ['alola', 'galar', 'hisui', 'paldea'];
 function evoChildrenOf(id, variant) {
   const f = FORM_BY_ID.get(id), sp = SPECIES_BY_ID.get(f ? f.baseId : id);
-  if (!sp) return [];
-  const evo = sp.evo || {}, v = f ? f.variant : variant;
-  const pick = vv => (v && Object.hasOwn(evo, vv) ? evo[vv] : evo['']) || [];
+  const evo = sp.evo, v = f ? f.variant : variant;
+  const pick = vv => (v && Object.hasOwn(evo, vv) ? evo[vv] : evo['']);
   if (f || v) return withChildForms(pick(v));
   const out = pick('').slice();
-  for (const r of REGIONS) if (!(FORMS_BY_BASE.get(id) || []).some(fm => fm.variant === r)) for (const k of evo[r] || []) if (!out.includes(k)) out.push(k);
+  for (const r of REGIONS) if (!(FORMS_BY_BASE.get(id) || []).some(fm => fm.variant === r)) out.push(...evo[r] || []);
   return withChildForms(out);
 }
 const formVariantOfId = id => FORM_BY_ID.get(id)?.variant || '';
@@ -638,7 +637,6 @@ function descendantsFrom(kids, self) {
   const seen = new Set([self]), stack = kids.slice();
   while (stack.length) {
     const cur = stack.pop();
-    if (seen.has(cur)) continue;
     seen.add(cur);
     stack.push(...evoChildrenOf(cur, formVariantOfId(cur)).filter(k => !seen.has(k)));
   }
@@ -651,7 +649,7 @@ function finalEvoTargets(sp, variant) {
   const leaves = [];
   const walk = (id, v) => {
     const kids = evoChildrenOf(id, v);
-    if (!kids.length) { if (id !== sp && !leaves.includes(id)) leaves.push(id); return; }
+    if (!kids.length) { if (id !== sp) leaves.push(id); return; }
     for (const k of kids) walk(k, formVariantOfId(k));
   };
   walk(sp, variant || '');
@@ -660,17 +658,12 @@ function finalEvoTargets(sp, variant) {
 const evoTargetInBox = (id, excludeId) => state.box.some(b => b.id !== excludeId && (b.species === id || b.form === id || b.evoOverride?.includes(id)));
 function suggestEvoTargets(sp, variant, nature, excludeId) {
   const targets = finalEvoTargets(sp, variant);
-  if (targets.length < 2) return [];
   const nat = NATURES[nature] || {};
   return targets.map(id => {
-    const st = statsOfId(id);
-    let score = 0;
-    if (st) {
-      const phys = st[1] >= st[3], spe = st[5], bulk = st[2] + st[4];
-      score += { atk: phys ? 2.4 : -2.4, spa: phys ? -2.4 : 2.4, spe: spe >= 90 ? 1.8 : spe >= 70 ? 0.6 : -1.4, def: bulk >= 190 ? 1.2 : -0.3, spd: bulk >= 190 ? 1.2 : -0.3 }[nat.up] || 0;
-      score += { atk: phys ? -1.8 : 1.4, spa: phys ? 1.4 : -1.8, spe: spe >= 100 ? -1.6 : 0.4 }[nat.down] || 0;
-      score += (st.reduce((a, b) => a + b, 0) - 480) / 300;
-    }
+    const st = statsOfId(id), phys = st[1] >= st[3], spe = st[5], bulk = st[2] + st[4];
+    let score = { atk: phys ? 2.4 : -2.4, spa: phys ? -2.4 : 2.4, spe: spe >= 90 ? 1.8 : spe >= 70 ? 0.6 : -1.4, def: bulk >= 190 ? 1.2 : -0.3, spd: bulk >= 190 ? 1.2 : -0.3 }[nat.up] || 0;
+    score += { atk: phys ? -1.8 : 1.4, spa: phys ? 1.4 : -1.8, spe: spe >= 100 ? -1.6 : 0.4 }[nat.down] || 0;
+    score += (st.reduce((a, b) => a + b, 0) - 480) / 300;
     return { id, score: score + (evoTargetInBox(id, excludeId) ? -1.4 : 2.6) };
   }).sort((a, b) => b.score - a.score);
 }
@@ -683,32 +676,33 @@ function evoSuggestionPlan() {
     let pick = b.evoOverride?.length === 1 ? b.evoOverride[0] : null;
     if (pick == null) {
       const ranked = suggestEvoTargets(b.species, v, b.nature, b.id);
-      pick = (ranked.find(r => !taken.has(r.id)) || ranked[0])?.id ?? null;
+      pick = (ranked.find(r => !taken.has(r.id)) ?? ranked[0]).id;
     }
-    if (pick != null) { plan.set(b.id, pick); taken.add(pick); }
+    plan.set(b.id, pick);
+    taken.add(pick);
   }
   return plan;
 }
 function suggestionForNewCopy(sp, variant, nature) {
   if (finalEvoTargets(sp, variant).length < 2) return null;
   const taken = new Set(evoSuggestionPlan().values()), ranked = suggestEvoTargets(sp, variant, nature, null);
-  return (ranked.find(r => !taken.has(r.id)) || ranked[0])?.id ?? null;
+  return (ranked.find(r => !taken.has(r.id)) ?? ranked[0]).id;
 }
-const EVO_METHODS = DEX_DATA.evoMethods || {};
+const EVO_METHODS = DEX_DATA.evoMethods;
 const METHOD_FACTORS = { f: 1.15, t: 0.95, s: 0.9, i: 0.95 };
 const METHOD_GLYPHS = { f: '❤', t: '↔', s: '◆', i: '◈' };
 function evoMethodFactor(e, box) {
   const kids = evoChildrenOfEntry(e);
   const open = kids.filter(k => !box.some(o => o.id !== e.id && (o.species === k || o.form === k)));
   const codes = (open.length ? open : kids).map(k => EVO_METHODS[k]).filter(Boolean);
-  const spread = state.settings.factors.methodSpread ?? 1;
-  const effs = codes.map(c => 1 + ((METHOD_FACTORS[c] || 1) - 1) * spread);
+  const spread = state.settings.factors.methodSpread;
+  const effs = codes.map(c => 1 + (METHOD_FACTORS[c] - 1) * spread);
   const up = effs.filter(v => v > 1), down = effs.filter(v => v < 1);
   return up.length ? Math.max(...up) : down.length ? Math.min(...down) : 1;
 }
 function evoStatuses(box) {
   const status = new Map(), seen = new Map();
-  const owns = (o, g) => FORM_BY_ID.has(g) ? o.form === g || !!o.avail?.includes(g) : o.species === g && (!o.form || formVariantOfId(o.form) === '');
+  const owns = (o, g) => FORM_BY_ID.has(g) ? o.form === g || o.avail.includes(g) : o.species === g && (!o.form || formVariantOfId(o.form) === '');
   const inLine = (o, set) => set.has(o.species) || (o.form && set.has(o.form));
   for (const e of box) {
     if (!evoChildrenOfEntry(e).length) { status.set(e.id, 'terminal'); continue; }
@@ -720,7 +714,7 @@ function evoStatuses(box) {
       const beyond = descendantsOf(g, formVariantOfId(g));
       if (peers.some(o => owns(o, g) || inLine(o, beyond))) continue;
       if (!beyond.size) finals.push(g);
-      else if (!later.some(o => descendantsOfEntry(o).has(g))) open = true;
+      else open = true;
     }
     const reach = later.map(descendantsOfEntry), owner = new Map();
     const assign = (i, used) => finals.some(g => {
@@ -767,7 +761,7 @@ function classifyRole(v) {
   if (SS >= 90 && SS >= PS * 1.15) return 'Spec';
   if (PS >= 90 && PS >= SS * 1.15) return 'Phys';
   if (SS >= 80 && PS >= 80) return 'Mixed';
-  if (defMax >= 95 && defMax > offMax) return 'Tank';
+  if (defMax >= 95) return 'Tank';
   if (v.st[5] >= 100 && offMax >= 60) return 'Fast';
   return 'Flex';
 }
@@ -778,7 +772,7 @@ function rateVariant(e, form, fld) {
   const atk2 = 2 * st[1] * (ab.atk || ab.power || 1) * side('atk') * wPow + 36;
   const spa2 = 2 * st[3] * (ab.spa || ab.power || 1) * side('spa') * wPow + 36;
   const hp2 = 2 * st[0] + 141, def2 = 2 * st[2] + 36, spd2 = 2 * st[4] + 36;
-  const sf = CAP_SF[Math.max(0, Math.min(255, Math.round(st[5]))) + 1] || 0;
+  const sf = CAP_SF[Math.max(0, Math.min(255, Math.round(st[5]))) + 1];
   const TM = (sf + CAP_TURNS) / (1 - sf + CAP_TURNS);
   const PS = capScale(atk2 * TM, CAP.PS_MEAN, CAP.PS_SD), SS = capScale(spa2 * TM, CAP.SS_MEAN, CAP.SS_SD);
   const PT = capScale(hp2 * def2 * bulk, CAP.PT_MEAN, CAP.PT_SD), ST = capScale(hp2 * spd2 * bulk, CAP.ST_MEAN, CAP.ST_SD);
@@ -794,7 +788,7 @@ function rateVariant(e, form, fld) {
 function variantFormsOf(e) {
   const own = isSeparateForm(formOf(e)) ? e.form : BASE_FORM;
   const out = e.availBase !== false ? [own] : [];
-  for (const fid of e.avail || []) if (fid !== own && FORM_BY_ID.has(fid) && !out.includes(fid)) out.push(fid);
+  for (const fid of e.avail) if (fid !== own) out.push(fid);
   return out.length ? out : [own];
 }
 function autoEvoStats(profiles) {
@@ -804,7 +798,7 @@ function autoEvoStats(profiles) {
     total++;
     if (!p.canEvolve) full++;
   }
-  const exp = state.settings.factors.autoEvoExp ?? 0.5;
+  const exp = state.settings.factors.autoEvoExp;
   return { full, total, cap: total ? Math.min(6, Math.max(full > 0 ? 1 : 0, Math.floor(6 * Math.pow(full / total, exp)))) : null };
 }
 const searchSignature = () => JSON.stringify([state.box, state.settings.factors, state.settings.levelTarget, state.settings.weights, typeChartEra()]);
@@ -828,11 +822,11 @@ function computeProfiles() {
     const evoStatus = status.get(e.id), canEvolve = evoChildrenOfEntry(e).length > 0;
     const evoFactor = evoStatus === 'designated' ? f.evoBoost * evoMethodFactor(e, box)
       : evoStatus === 'terminal' && !(e.shiny && canEvolve) ? f.terminal : 1;
-    const mult = (e.shiny ? f.shiny ?? 1.1 : 1) * (e.alpha ? f.alpha ?? 1.1 : 1);
+    const mult = (e.shiny ? f.shiny : 1) * (e.alpha ? f.alpha : 1);
     const rate = (form, fld) => {
       const v = rateVariant(e, form, fld), id = v.form || e.species, potDelta = Math.max(0, (v.potential = finalEvoBst(e, id)) - bstOfId(id)) / 100;
       v.sw = setsWeather(e, form); v.stt = setsTerrain(e, form); v.utility = ABILITY_DEFS[abilityKeyFor(e, form)]?.utility || 0;
-      v.monScore = ((v.BSR + 2.5 * v.typeScore) * mult + (f.potential ?? 3) * potDelta) * evoFactor * v.overall;
+      v.monScore = ((v.BSR + 2.5 * v.typeScore) * mult + f.potential * potDelta) * evoFactor * v.overall;
       return v;
     };
     const variants = variantFormsOf(e).map(form => {
@@ -845,11 +839,11 @@ function computeProfiles() {
       level: levelOf(e), root: lineRoot(e.species), key: identKeyOf(e),
       bestVariant: variants.reduce((a, v) => (v.monScore > a.monScore ? v : a)),
       termCountable: evoStatus === 'terminal' && !(e.shiny && canEvolve),
-      variantFor: form => variants.find(v => v.form === form) || variants[0],
+      variantFor: form => variants.find(v => v.form === form),
     });
   }
   const auto = f.maxTermAuto ? autoEvoStats(profiles).cap : null;
-  profiles.autoTermCap = auto ?? f.maxTerminal ?? 2;
+  profiles.autoTermCap = auto ?? f.maxTerminal;
   profiles.field = field;
   profiles.fieldWeathers = W;
   profiles.fieldTerrains = TR;
@@ -864,7 +858,7 @@ const sharedSlots = (a, b) => { const kb = new Set(b.map(t => t.e.id + ':' + (t.
 
 const LADDERS = new Map();
 function levelLadder(n, T) {
-  const exp = state.settings.factors.ladderExp ?? 1.5, key = n + '|' + T + '|' + exp;
+  const exp = state.settings.factors.ladderExp, key = n + '|' + T + '|' + exp;
   if (LADDERS.has(key)) return LADDERS.get(key);
   const k = Math.max(1, Math.round(n / 3)), m = Math.max(0, n - k), top = Math.max(1, Math.round(T * 0.85)), rungs = [];
   for (let j = 0; j < m; j++) {
@@ -889,7 +883,7 @@ function levelFitMeanCost(known, rungs, T) {
   return best / ks.length;
 }
 const TYPE_OVERLAP_LADDER = [1, 2.5, 4.5, 7, 10];
-const OFFENSE_CREDIT = { 4: 3, 2: 2, 1: 0.2, 0.5: 0, 0: -0.5 };
+const OFFENSE_CREDIT = { 2: 2, 1: 0.2, 0.5: 0, 0: -0.5 };
 function scoreTeam(team, profiles) {
   const w = state.settings.weights, f = state.settings.factors, T = state.settings.levelTarget, n = team.length;
   const profs = team.map(t => profiles.get(t.e.id)), base = team.map((t, i) => profs[i].variantFor(t.form));
@@ -898,7 +892,7 @@ function scoreTeam(team, profiles) {
     if (v.sw && !W.includes(v.sw)) W.push(v.sw);
     if (v.stt && !TR.includes(v.stt)) TR.push(v.stt);
   }
-  const at = (v, key) => v.ctx?.[key] || v;
+  const at = (v, key) => v.ctx?.[key] ?? v;
   const wc = W.length ? W : [null], tc = TR.length ? TR : [null];
   let key = fieldKey({ w: wc[0], t: tc[0] });
   if (wc.length * tc.length > 1) {
@@ -906,7 +900,7 @@ function scoreTeam(team, profiles) {
     for (const ww of wc) for (const tt of tc) {
       const k = fieldKey({ w: ww, t: tt });
       let sum = 0;
-      for (const v of base) sum += at(v, k).monScore || 0;
+      for (const v of base) sum += at(v, k).monScore;
       if (sum > bestSum) { bestSum = sum; key = k; }
     }
   }
@@ -918,7 +912,7 @@ function scoreTeam(team, profiles) {
     const v = ps[i], p = profs[i], e = team[i].e;
     let lifted = false;
     if (e.shiny) for (let j = 0; j < n; j++) if (j !== i && !team[j].e.shiny && profs[j].root === p.root) lifted = true;
-    parts.stats += v.monScore * (lifted ? f.lineShiny ?? 1.4 : 1) / 6;
+    parts.stats += v.monScore * (lifted ? f.lineShiny : 1) / 6;
     roles.add(v.role);
     if (v.PS > ax[0]) ax[0] = v.PS;
     if (v.SS > ax[1]) ax[1] = v.SS;
@@ -933,7 +927,7 @@ function scoreTeam(team, profiles) {
   for (const a of ax) parts.statBalance += f.archetype * Math.min(1, a / 95);
   for (const c of dom) if (c > 2) parts.statBalance -= f.redundancy * (c - 2);
   const maxAvg = Math.max(...avg), need = avg.map(a => Math.max(0, 1 - a / maxAvg));
-  for (const v of ps) parts.statBalance += (v.norms[v.top2[0]] * need[v.top2[0]] + v.norms[v.top2[1]] * need[v.top2[1]]) * (f.fit ?? 4);
+  for (const v of ps) parts.statBalance += (v.norms[v.top2[0]] * need[v.top2[0]] + v.norms[v.top2[1]] * need[v.top2[1]]) * f.fit;
   parts.typing = typeScores / 2.5;
   let comp = 0, synergy = 0;
   for (let i = 0; i < 18; i++) {
@@ -944,23 +938,23 @@ function scoreTeam(team, profiles) {
       if (m < 1) cover = true;
       if (v.offBestArr[i] > off) off = v.offBestArr[i];
     }
-    if (weak && cover) for (const v of ps) if (v.defM[i] > 1 && ps.some(o => o !== v && o.defM[i] < 1)) synergy++;
+    if (weak && cover) synergy += weak;
     comp += (imm ? 1.5 : 0) + 0.35 * Math.min(res, 2) - 0.35 * Math.min(weak, 2) - 0.7 * Math.max(0, weak - 2);
     if (weak > 2) parts.typeBalance -= f.weakStack * (weak - 2);
-    parts.offense += OFFENSE_CREDIT[off] ?? 0;
+    parts.offense += OFFENSE_CREDIT[off];
   }
   parts.typing += comp / 2.5 + synergy / 3;
   const counts = keys => { const m = new Map(); for (const k of keys) m.set(k, (m.get(k) || 0) + 1); return m.values(); };
-  for (const c of counts(ps.flatMap(v => v.types).filter(typeExists))) if (c > 1) parts.typeBalance -= (f.typeOverlap ?? 10) * TYPE_OVERLAP_LADDER[Math.min(c - 2, 4)];
+  for (const c of counts(ps.flatMap(v => v.types).filter(typeExists))) if (c > 1) parts.typeBalance -= f.typeOverlap * TYPE_OVERLAP_LADDER[Math.min(c - 2, 4)];
   for (const c of counts(profs.map(p => p.key))) parts.typeBalance -= f.speciesDup * (c - 1);
   for (const c of counts(profs.map(p => p.root))) parts.typeBalance -= f.lineDup * (c - 1);
   if (atCap > f.maxAtCap) parts.capEvo -= 25 * (atCap - f.maxAtCap);
   for (let i = 0; i < term - profiles.autoTermCap; i++) parts.capEvo -= f.termDup[Math.min(i, f.termDup.length - 1)];
   if (megas > 1) parts.capEvo -= 80 * (megas - 1);
-  const tail = f.tail ?? 30, known = profs.map(p => p.level).filter(l => l != null);
+  const tail = f.tail, known = profs.map(p => p.level).filter(l => l != null);
   const fit = Math.max(0, Math.min(1, 1 - levelFitMeanCost(known, levelLadder(n, T), T)));
   parts.capEvo += Math.max(-tail, Math.min(tail, tail * (2 * fit - 1)));
-  const fine = f.overFine ?? 60, span = Math.log(1 + Math.max(1, 100 - T));
+  const fine = f.overFine, span = Math.log(1 + Math.max(1, 100 - T));
   for (const l of known) if (fine && l > T) parts.capEvo -= fine * Math.log(1 + l - T) / span;
   parts.capEvo += utility;
   const total = Object.keys(parts).reduce((s, k) => s + parts[k] * (w[k] / 100), 0);
@@ -968,7 +962,7 @@ function scoreTeam(team, profiles) {
 }
 function outclassedCopies() {
   const f = state.settings.factors, T = state.settings.levelTarget, groups = new Map(), out = new Map();
-  const noSplit = e => { let kids = evoChildrenOfEntry(e); for (let g = 0; g < 10 && kids.length === 1; g++) kids = evoChildrenOf(kids[0], formVariantOfId(kids[0])); return kids.length <= 1; };
+  const noSplit = e => { let kids = evoChildrenOfEntry(e); while (kids.length === 1) kids = evoChildrenOf(kids[0], formVariantOfId(kids[0])); return !kids.length; };
   const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
   const stats = e => realStats(e, e.form, levelOf(e));
   for (const e of state.box) if (!e.excluded && levelOf(e) != null) {
@@ -1003,7 +997,7 @@ function searchSpace(profiles) {
     byEntry.set(e.id, p.variants.map(v => ({ e, form: v.form, v, p, key: identKeyOf(e), w: setsWeather(e, v.form), t: setsTerrain(e, v.form),
       atCap: hardCap && !e.pinned && levelOf(e) === T })).sort((a, b) => b.v.monScore - a.v.monScore));
   }
-  const pins = box.filter(e => e.pinned && byEntry.has(e.id)).slice(0, 6);
+  const pins = box.filter(e => e.pinned).slice(0, 6);
   const cands = [...byEntry.values()].flat().filter(c => !c.e.pinned).sort((a, b) => b.v.monScore - a.v.monScore);
   const legal = team => {
     const ids = new Set(), keys = new Set();
@@ -1044,7 +1038,7 @@ function* searchTeamsGen({ deadlineMs = 600, seed } = {}) {
     };
     while (improved) {
       improved = false;
-      if (team.length < 6) for (const c of cands) { tryTeam([...team, c]); if (team.length === 6) break; }
+      if (team.length < 6) for (const c of cands) tryTeam([...team, c]);
       for (let s = 0; s < team.length; s++) {
         for (const c of team[s].e.pinned ? byEntry.get(team[s].e.id) : cands) {
           if (c === team[s]) continue;
@@ -1089,7 +1083,7 @@ function* searchTeamsGen({ deadlineMs = 600, seed } = {}) {
   return yield* layoutTeams(best, [...elite.values()], profiles, { byEntry, cands, legal });
 }
 function* layoutTeams(best, pool, profiles, space) {
-  const { cands, legal } = space || searchSpace(profiles);
+  const { cands, legal } = space;
   const wrap = team => ({ team: team.map(c => ({ e: c.e, form: c.form })), score: scoreTeam(team, profiles) });
   const swaps = [];
   for (let s = 0; s < best.team.length; s++) {
@@ -1116,8 +1110,8 @@ const searchTeams = opts => driveSync(searchTeamsGen(opts));
 function mergeTeams(lists) {
   const profiles = computeProfiles(), space = searchSpace(profiles), pool = new Map();
   for (const r of lists.flat()) {
-    const team = r.team.map(t => space.byEntry.get(t.e.id)?.find(c => c.form === t.form)).filter(Boolean);
-    if (team.length === r.team.length && space.legal(team)) pool.set(teamKeyOf(team), { team, total: scoreTeam(team, profiles).total });
+    const team = r.team.map(t => space.byEntry.get(t.e.id).find(c => c.form === t.form));
+    pool.set(teamKeyOf(team), { team, total: scoreTeam(team, profiles).total });
   }
   const all = [...pool.values()].sort((a, b) => b.total - a.total);
   return all.length ? driveSync(layoutTeams(all[0], all, profiles, space)) : [];
@@ -2039,7 +2033,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v137'; const BUILD_TS = '2026-12-05';
+const BUILD_VER = 'v138'; const BUILD_TS = '2026-12-05';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id || 0)) + 1;
 renderAll();

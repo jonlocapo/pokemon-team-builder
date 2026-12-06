@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "check": "node dev-checks.js",
+    "coverage": "node dev-coverage.js"
+  },
+  "devDependencies": {
+    "acorn": "^8.12.1"
+  }
+}
