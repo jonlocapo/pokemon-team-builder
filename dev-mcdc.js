@@ -1155,15 +1155,10 @@ module.exports = async ({ boot, ok }) => {
     ok('a change during the long pass hands over to a new search', X('searchSig') !== X('searchSignature')() && X('searchPhase') === 'scheduled', [X('searchPhase'), X('searchSig') === X('searchSignature')(), X('searchToken')]);
     await settle();
 
-    const arrange = X('arrange'), mem = X('slotMemory'), P = (...ids) => ids.map(id => ({ t: { e: { id } } })), ids = r => r.map(p => p.t.e.id).join();
-    mem.clear();
-    ok('a first layout keeps the search order', ids(arrange('best', P(1, 2, 3))) === '1,2,3');
-    ok('members that stay keep their slot, newcomers fill the gaps', ids(arrange('best', P(4, 3, 1))) === '1,4,3');
-    ok('other cards start from the best layout', ids(arrange('alt1', P(3, 5, 1))) === '1,5,3');
-    ok('a smaller team drops the slots past its end', ids(arrange('best', P(3, 1))) === '1,3' && ids(arrange('best', P(3, 1, 7))) === '1,3,7');
-    X('switchTab')(S.tabs[0].id);
-    X('newTab')();
-    ok('a new tab forgets the old layouts', mem.size === 0 || [...mem.values()].every(v => v.every(id => S.box.some(e => e.id === id))));
+    const by = X('bySlot'), P = (id, sp, ...types) => ({ t: { e: { id, species: sp } }, v: { types } }), ids = r => r.map(p => p.t.e.id).join();
+    const team = [P(1, 6, 'fire', 'flying'), P(2, 68, 'fighting'), P(3, 25, 'electric'), P(4, 143, 'normal'), P(5, 4, 'fire'), P(6, 26, 'electric'), P(7, 25, 'electric')];
+    ok('slots follow the type order, single types first, then dex and box order', ids([...team].sort(by)) === '4,2,5,1,3,7,6');
+    ok('the order does not depend on the search order', ids([...team].reverse().sort(by)) === ids([...team].sort(by)));
   }
 
   console.log('--- mcdc: ui linked file ---');

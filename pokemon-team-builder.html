@@ -1385,13 +1385,9 @@ function monCard(e, p, outclassedBy) {
 const removeEntry = id => { state.box = state.box.filter(x => x.id !== id); commit(); };
 
 let searchSig = null, searchResults = null, searchToken = 0, searchPhase = 'idle', strongest = null, workers = null, pendingSig = null, searchTimer = null;
-const slotMemory = new Map();
-function arrange(key, picked) {
-  const kept = (slotMemory.get(key) ?? slotMemory.get('best') ?? []).slice(0, picked.length), free = picked.filter(p => !kept.includes(p.t.e.id));
-  const out = picked.map((_, i) => picked.find(p => p.t.e.id === kept[i]) ?? free.shift());
-  slotMemory.set(key, out.map(p => p.t.e.id));
-  return out;
-}
+const SLOT_ORDER = ['normal', 'fighting', 'flying', 'poison', 'ground', 'rock', 'bug', 'ghost', 'steel', 'fire', 'water', 'grass', 'electric', 'psychic', 'ice', 'dragon', 'dark', 'fairy'];
+const typeRank = v => SLOT_ORDER.indexOf(v.types[0]) * 19 + SLOT_ORDER.indexOf(v.types[1]) + 1;
+const bySlot = (a, b) => typeRank(a.v) - typeRank(b.v) || a.t.e.species - b.t.e.species || a.t.e.id - b.t.e.id;
 const isVertical = () => !!window.matchMedia('(max-width: 1050px)').matches;
 function chosenTeamResult() {
   if (!state.chosenTeam?.length) return null;
@@ -1439,7 +1435,7 @@ function teamCard(r, rank) {
     return el('div', 'part-row', tip(el('span', null, WEIGHT_LABELS[k]), k), el('div', 'pbar' + (x < 0 ? ' bad' : ''), fill), el('span', 'pv', (x > 0 ? '+' : '') + x.toFixed(1) + ' ×' + (w[k] / 100).toFixed(1)));
   })));
   card.appendChild(head);
-  card.appendChild(el('div', 'team-slots', ...arrange(kind === 'alt' ? 'alt' + rank : kind, r.score.picked).map(({ t, prof, v }) => {
+  card.appendChild(el('div', 'team-slots', ...[...r.score.picked].sort(bySlot).map(({ t, prof, v }) => {
     const abl = abilityKeyFor(t.e, v.form ?? BASE_FORM);
     return el('div', 'slot',
       el('div', 'slot-head', el('span', 'slot-name', dispName(t.e, v.form)), v.isMega ? icon(MEGA_ICON, dispName(t.e, v.form)) : null,
@@ -1723,7 +1719,6 @@ function switchTab(id) {
 }
 function resetView() {
   searchToken++; searchPhase = 'idle'; searchResults = strongest = pendingSig = null;
-  slotMemory.clear();
   uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
   pendingDraft = freshDraft();
   commit();
@@ -2132,7 +2127,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v143'; const BUILD_TS = '2026-12-15';
+const BUILD_VER = 'v144'; const BUILD_TS = '2026-12-15';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();
