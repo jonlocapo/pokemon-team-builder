@@ -102,8 +102,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .mon-card:hover { border-color: var(--ink); box-shadow: 3px 3px 0 rgba(74,111,165,.18); }
 .mon-card.atcap { border-color: var(--bad); }
 .mon-card.excluded { opacity: .55; }
-.mon-head { display: flex; align-items: baseline; gap: 5px; margin-bottom: 3px; padding-right: 14px; }
-.mon-name { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mon-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; margin-bottom: 3px; padding-right: 14px; }
+.mon-name { max-width: 100%; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mon-sub { color: var(--muted); font-size: 10.5px; }
 .mon-sub.form { color: var(--info); }
 .mon-sub.evo { color: var(--good); }
@@ -1354,8 +1354,9 @@ function monCard(e, p, outclassedBy) {
   const f = formOf(e), v = p.bestVariant, megas = e.avail.filter(isMegaFormId);
   const card = el('div', 'mon-card' + (p.atCap ? ' atcap' : '') + (e.excluded ? ' excluded' : ''));
   const pin = tip(btn(e.pinned ? '📌' : '📍', () => { e.pinned = !e.pinned; commit(); }, 'bare' + (e.pinned ? ' on' : '')), 'Pin');
-  card.appendChild(el('div', 'mon-head', el('span', 'mon-name', dispName(e)),
-    f && !isSeparateForm(f) && !isMegaFormId(f.id) ? el('span', 'mon-sub form', f.label.slice(f.label.indexOf('(') + 1, f.label.lastIndexOf(')'))) : null,
+  const sub = f && !isSeparateForm(f) && !isMegaFormId(f.id);
+  card.appendChild(el('div', 'mon-head', el('span', 'mon-name', sub ? speciesOf(e).name : dispName(e)),
+    sub ? el('span', 'mon-sub form', f.label.slice(f.label.indexOf('(') + 1, f.label.lastIndexOf(')'))) : null,
     isMegaFormId(e.form) || megas.length ? icon(MEGA_ICON, (isMegaFormId(e.form) ? f : FORM_BY_ID.get(megas[0])).label) : null,
     e.evoOverride?.length === 1 ? el('span', 'mon-sub evo', '→ ' + nameOfId(e.evoOverride[0])) : null,
     pin, e.level ? el('span', 'mon-sub', 'Lv' + e.level) : null, el('span', 'mon-dex', dex(e.species))));
@@ -2127,7 +2128,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v144'; const BUILD_TS = '2026-12-15';
+const BUILD_VER = 'v145'; const BUILD_TS = '2026-12-15';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();

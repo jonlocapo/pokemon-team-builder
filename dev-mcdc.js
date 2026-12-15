@@ -977,8 +977,8 @@ module.exports = async ({ boot, ok }) => {
     const deo = add({ species: 386, form: 10001, avail: [10001], level: 30 }), ral = add({ species: 26, form: 10100, level: 30 }), megaShown = add({ species: 36, form: 10278, avail: [10278] });
     const c2 = add({ species: 36, level: 20 });
     X('commit')();
-    const card = e => $('boxGrid').children.find(c => c.find(n => n.className === 'mon-name' && n.textContent === X('dispName')(e)));
-    ok('a shown alternate form names it under the name', card(deo).find(n => n.className === 'mon-sub form' && n.textContent === 'Attack'));
+    const card = e => $('boxGrid').children.find(c => c.find(n => n.className === 'mon-name' && [X('dispName')(e), X('SPECIES_BY_ID').get(e.species).name].includes(n.textContent)) && c.find(n => n.className === 'mon-dex' && n.textContent === X('dex')(e.species)) && (e === deo) === !!c.find(n => n.className === 'mon-sub form'));
+    ok('a shown alternate form names the species once, with the form under it', card(deo).find(n => n.className === 'mon-name').textContent === 'Deoxys' && card(deo).find(n => n.className === 'mon-sub form' && n.textContent === 'Attack'));
     ok('regional and mega forms show no sub label', !card(ral).find(n => n.className === 'mon-sub form') && !card(megaShown).find(n => n.className === 'mon-sub form'));
     $('boxOrder').value = 'dex'; X('renderBox')();
     const order = $('boxGrid').children.map(c => c.find(n => n.className === 'mon-name').textContent);
