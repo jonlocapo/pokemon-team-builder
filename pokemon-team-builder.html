@@ -1375,7 +1375,14 @@ function monCard(e, p, outclassedBy) {
 }
 const removeEntry = id => { state.box = state.box.filter(x => x.id !== id); commit(); };
 
-let searchSig = null, searchResults = null, searchToken = 0, searchPhase = 'idle', strongest = null, workers = null;
+let searchSig = null, searchResults = null, searchToken = 0, searchPhase = 'idle', strongest = null, workers = null, pendingSig = null, searchTimer = null;
+const slotMemory = new Map();
+function arrange(key, picked) {
+  const kept = (slotMemory.get(key) ?? slotMemory.get('best') ?? []).slice(0, picked.length), free = picked.filter(p => !kept.includes(p.t.e.id));
+  const out = picked.map((_, i) => picked.find(p => p.t.e.id === kept[i]) ?? free.shift());
+  slotMemory.set(key, out.map(p => p.t.e.id));
+  return out;
+}
 const isVertical = () => !!window.matchMedia('(max-width: 1050px)').matches;
 function chosenTeamResult() {
   if (!state.chosenTeam?.length) return null;
@@ -1423,7 +1430,7 @@ function teamCard(r, rank) {
     return el('div', 'part-row', tip(el('span', null, WEIGHT_LABELS[k]), k), el('div', 'pbar' + (x < 0 ? ' bad' : ''), fill), el('span', 'pv', (x > 0 ? '+' : '') + x.toFixed(1) + ' ×' + (w[k] / 100).toFixed(1)));
   })));
   card.appendChild(head);
-  card.appendChild(el('div', 'team-slots', ...r.score.picked.map(({ t, prof, v }) => {
+  card.appendChild(el('div', 'team-slots', ...arrange(kind === 'alt' ? 'alt' + rank : kind, r.score.picked).map(({ t, prof, v }) => {
     const abl = abilityKeyFor(t.e, v.form ?? BASE_FORM);
     return el('div', 'slot',
       el('div', 'slot-head', el('span', 'slot-name', dispName(t.e, v.form)), v.isMega ? icon(MEGA_ICON, dispName(t.e, v.form)) : null,
@@ -1703,7 +1710,8 @@ function renderTabs() {
 function switchTab(id) {
   if (id === state.activeId || !state.tabs.some(t => t.id === id)) return;
   state.activeId = id;
-  searchToken++; searchPhase = 'idle'; searchResults = strongest = null;
+  searchToken++; searchPhase = 'idle'; searchResults = strongest = pendingSig = null;
+  slotMemory.clear();
   uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
   pendingDraft = freshDraft();
   commit();
@@ -1743,7 +1751,8 @@ function importState(ev) {
 
 function searchTeamsForUI() {
   if (searchSig === searchSignature() && searchResults) return searchResults;
-  if (searchPhase === 'idle') { searchPhase = 'scheduled'; setTimeout(runSearchPipeline, 0); }
+  const sig = searchSignature();
+  if (searchPhase !== 'running' && sig !== pendingSig) { pendingSig = sig; searchPhase = 'scheduled'; clearTimeout(searchTimer); searchTimer = setTimeout(runSearchPipeline, searchResults ? 1000 : 0); }
   return searchResults || [];
 }
 async function driveAsync(it, token) {
@@ -2046,7 +2055,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v141'; const BUILD_TS = '2026-12-15';
+const BUILD_VER = 'v142'; const BUILD_TS = '2026-12-15';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();

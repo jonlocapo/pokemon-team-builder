@@ -1125,6 +1125,47 @@ module.exports = async ({ boot, ok }) => {
   }
 
 
+  console.log('--- mcdc: ui search pacing and sticky slots ---');
+  {
+    const U = bootUI(), X = U.x, S = U.state;
+    for (const sp of [3, 6, 9, 25, 36, 130, 143, 94]) X('addToBox')({ species: sp, level: 20 });
+    const settle = async () => { const t0 = Date.now(); while (Date.now() - t0 < 20000 && (X('searchPhase') !== 'idle' || X('searchSig') !== X('searchSignature')())) await sleep(20); };
+    X('commit')();
+    await settle();
+    S.box[0].level = 21; X('commit')();
+    await sleep(300);
+    S.box[0].level = 22; X('commit')();
+    await sleep(700);
+    ok('a change waits a second before searching, and a second change restarts the wait', X('searchPhase') === 'scheduled');
+    X('renderTeams')();
+    await sleep(400);
+    ok('a redraw with no change does not restart the wait', X('searchPhase') !== 'scheduled');
+    await settle();
+    let p = X('runSearchPipeline')();
+    X('searchToken++');
+    await p;
+    ok('a search overtaken during its first pass stops quietly', X('searchPhase') === 'running');
+    X('searchPhase = "idle"');
+    S.box[2].level = 26;
+    p = X('runSearchPipeline')();
+    const t0 = Date.now();
+    while (Date.now() - t0 < 20000 && X('searchSig') !== X('searchSignature')()) await sleep(5);
+    S.box[1].level = 33;
+    await p;
+    ok('a change during the long pass hands over to a new search', X('searchSig') !== X('searchSignature')() && X('searchPhase') === 'scheduled');
+    await settle();
+
+    const arrange = X('arrange'), mem = X('slotMemory'), P = (...ids) => ids.map(id => ({ t: { e: { id } } })), ids = r => r.map(p => p.t.e.id).join();
+    mem.clear();
+    ok('a first layout keeps the search order', ids(arrange('best', P(1, 2, 3))) === '1,2,3');
+    ok('members that stay keep their slot, newcomers fill the gaps', ids(arrange('best', P(4, 3, 1))) === '1,4,3');
+    ok('other cards start from the best layout', ids(arrange('alt1', P(3, 5, 1))) === '1,5,3');
+    ok('a smaller team drops the slots past its end', ids(arrange('best', P(3, 1))) === '1,3' && ids(arrange('best', P(3, 1, 7))) === '1,3,7');
+    X('switchTab')(S.tabs[0].id);
+    X('newTab')();
+    ok('a new tab forgets the old layouts', mem.size === 0 || [...mem.values()].every(v => v.every(id => S.box.some(e => e.id === id))));
+  }
+
   console.log('--- mcdc: save import ---');
   {
     const U = bootUI(), $ = U.$, X = U.x, S = U.state, D = X('DEX_DATA');
