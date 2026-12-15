@@ -209,10 +209,15 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
   <div class="topbar-right">
     <span class="ver" id="buildStamp"></span>
     <span class="hint" id="persistMsg"></span>
+    <span class="hint" id="fileName" title="Every change is saved to this file"></span>
+    <button class="sec sm" id="fileReconnect" title="Allow saving to the linked file again" onclick="reconnectFile()" hidden>🔗 Reconnect</button>
     <div class="menu-wrap">
       <button class="sec" title="Menu" onclick="menuPop.hidden = !menuPop.hidden">☰</button>
       <div class="menu" id="menuPop" hidden>
         <button title="Import Pokémon from a game save file" onclick="openSavImport()">💾 Save</button>
+        <button id="fileOpen" title="Open a team file and save every change to it" onclick="pickFile(false)">🔗 Open</button>
+        <button id="fileNew" title="Save every tab to a new file and keep it up to date" onclick="pickFile(true)">🔗 New</button>
+        <button id="fileUnlink" title="Stop saving changes to the linked file" onclick="unlinkFile()" hidden>✕ Unlink</button>
         <button title="Download every tab as a file" onclick="exportState()">⬆ Export</button>
         <button title="Load tabs from an exported file" onclick="importFile.click()">⬇ Import</button>
         <button title="Edit the whole box as text" onclick="openMassEdit()">▤ Bulk</button>
@@ -619,12 +624,16 @@ function save() {
 function load() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) {}
+  return loadFrom(s);
+}
+function loadFrom(s) {
   const tabs = tabsFrom(s);
-  if (!tabs.length) return;
+  if (!tabs.length) return false;
   let next = 0;
   for (const t of tabs) next = Math.max(next, t.id ||= next + 1);
   state.tabs = tabs;
   state.activeId = tabs.some(t => t.id === s.activeId) ? s.activeId : tabs[0].id;
+  return true;
 }
 const linkTab = () => { state.activeId = state.tab.id; };
 
@@ -1245,7 +1254,7 @@ function numberInput(value, min, max, onchange) {
 }
 const tgt = () => state.settings.levelTarget;
 const commit = () => { save(); renderAll(); };
-const onSaved = () => { $('persistMsg').textContent = '✓ ' + new Date().toLocaleTimeString(); };
+const onSaved = () => { $('persistMsg').textContent = '✓ ' + new Date().toLocaleTimeString(); queueFileWrite(); };
 function abilityEffects(key) {
   const d = ABILITY_DEFS[bare(key)];
   if (!d) return '';
@@ -1437,9 +1446,9 @@ function teamCard(r, rank) {
         t.e.shiny ? icon(SHINY_ICON, 'Shiny') : null, t.e.alpha ? icon(ALPHA_ICON, 'Alpha') : null, el('span', 'mon-dex', dex(t.e.species)), titled(btn('✎', () => openEdit(t.e.id), 'bare'), 'Edit')),
       el('div', 'slot-row', ...v.types.map(typeBadge), el('span', 'role', v.role)),
       el('div', 'slot-row', levelSpin(t.e), levelTag(t.e, prof.atCap),
-        prof.evoStatus === 'designated' ? tip(el('span', 'tag evo', '⟳'), 'Evolving') : prof.evoStatus === 'terminal' ? tip(el('span', 'tag term', '✓'), 'Done') : null),
-      el('div', 'slot-nums', ...['BSR', 'PS', 'SS', 'PT', 'ST'].map(k => tip(el('span', null, el('b', null, k), v[k].toFixed(0)), k))),
-      t.e.nature || t.e.ability ? el('div', 'slot-row', t.e.nature ? el('span', 'tag nat', t.e.nature) : null, t.e.ability ? titled(el('span', 'tag abl', prettyAbility(abl)), abilityEffects(abl)) : null) : null);
+        prof.evoStatus === 'designated' ? tip(el('span', 'tag evo', '⟳'), 'Evolving') : prof.evoStatus === 'terminal' ? tip(el('span', 'tag term', '✓'), 'Done') : null,
+        t.e.nature ? el('span', 'tag nat', t.e.nature) : null, t.e.ability ? titled(el('span', 'tag abl', prettyAbility(abl)), abilityEffects(abl)) : null),
+      el('div', 'slot-nums', ...['BSR', 'PS', 'SS', 'PT', 'ST'].map(k => tip(el('span', null, el('b', null, k), v[k].toFixed(0)), k))));
   })));
   const ps = r.score.picked.map(x => x.v), grid = el('div', 'comp-grid'), cover = [];
   ALL_TYPES.forEach((t, i) => {
@@ -1710,6 +1719,9 @@ function renderTabs() {
 function switchTab(id) {
   if (id === state.activeId || !state.tabs.some(t => t.id === id)) return;
   state.activeId = id;
+  resetView();
+}
+function resetView() {
   searchToken++; searchPhase = 'idle'; searchResults = strongest = pendingSig = null;
   slotMemory.clear();
   uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
@@ -1729,9 +1741,10 @@ function deleteTab(id) {
   state.tabs = state.tabs.filter(x => x.id !== id);
   if (state.activeId === id) { state.activeId = 0; switchTab(state.tabs[0].id); } else commit();
 }
+const snapshot = () => JSON.stringify({ app: 'pkmn-team-builder', v: 2, tabs: state.tabs, activeId: state.activeId });
 function exportState() {
   const a = el('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'pkmn-team-builder', v: 2, tabs: state.tabs, activeId: state.activeId })], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([snapshot()], { type: 'application/json' }));
   a.download = 'team-builder-' + new Date().toISOString().slice(0, 10) + '.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -1747,6 +1760,70 @@ function importState(ev) {
     tabs.forEach((t, i) => state.tabs.push({ ...t, id: first + i, chosenTeam: null }));
     switchTab(first);
   }).catch(err => alert('✕ ' + err.message));
+}
+
+let fileHandle = null, fileLive = false, fileTimer = null;
+const JSON_TYPES = [{ description: 'JSON', accept: { 'application/json': ['.json'] } }];
+function kv(mode, op) {
+  return new Promise(resolve => {
+    const r = window.indexedDB.open('pkmnTeamBuilder', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => { const q = op(r.result.transaction('kv', mode).objectStore('kv')); q.onsuccess = () => resolve(q.result); q.onerror = () => resolve(null); };
+    r.onerror = () => resolve(null);
+  });
+}
+function renderFileState() {
+  const ok = 'showOpenFilePicker' in window;
+  $('fileOpen').hidden = $('fileNew').hidden = !ok;
+  $('fileUnlink').hidden = !fileHandle;
+  $('fileReconnect').hidden = !fileHandle || fileLive;
+  $('fileName').textContent = fileHandle && fileLive ? '🔗 ' + fileHandle.name : '';
+}
+const DIRTY_KEY = STORAGE_KEY + '_fileDirty', fileDirty = () => localStorage.getItem(DIRTY_KEY) === '1';
+async function openLinked(h, push) {
+  let text = '', data = null;
+  try { text = push ? '' : await (await h.getFile()).text(); } catch (e) { fileHandle = h; fileLive = false; return renderFileState(); }
+  try { data = JSON.parse(text); } catch (e) {}
+  if (text.trim() && !tabsFrom(data).length) return alert('✕ ' + h.name);
+  fileHandle = h;
+  fileLive = true;
+  kv('readwrite', st => st.put(h, 'file'));
+  if (text.trim()) { loadFrom(data); resetView(); } else await writeFile();
+  renderFileState();
+}
+async function pickFile(fresh) {
+  $('menuPop').hidden = true;
+  try { await openLinked(fresh ? await window.showSaveFilePicker({ suggestedName: 'team-builder.json', types: JSON_TYPES }) : (await window.showOpenFilePicker({ types: JSON_TYPES }))[0], fresh); } catch (e) {}
+}
+async function reconnectFile() {
+  if (await fileHandle.requestPermission({ mode: 'readwrite' }) === 'granted') await openLinked(fileHandle, fileDirty());
+}
+function unlinkFile() {
+  $('menuPop').hidden = true;
+  fileHandle = null; fileLive = false;
+  kv('readwrite', st => st.delete('file'));
+  renderFileState();
+}
+function queueFileWrite() {
+  if (!fileLive) return;
+  localStorage.setItem(DIRTY_KEY, '1');
+  clearTimeout(fileTimer);
+  fileTimer = setTimeout(writeFile, 300);
+}
+async function writeFile() {
+  try {
+    const w = await fileHandle.createWritable();
+    await w.write(snapshot());
+    await w.close();
+    localStorage.removeItem(DIRTY_KEY);
+  } catch (e) { fileLive = false; }
+  renderFileState();
+}
+async function restoreFile() {
+  const h = 'showOpenFilePicker' in window ? await kv('readonly', st => st.get('file')) : null;
+  if (h && await h.queryPermission({ mode: 'readwrite' }) === 'granted') return openLinked(h, fileDirty());
+  fileHandle = h;
+  renderFileState();
 }
 
 function searchTeamsForUI() {
@@ -2055,7 +2132,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v142'; const BUILD_TS = '2026-12-15';
+const BUILD_VER = 'v143'; const BUILD_TS = '2026-12-15';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();
@@ -2063,6 +2140,7 @@ renderPicker();
 let lastVertical = isVertical();
 window.addEventListener('resize', () => { if (isVertical() !== lastVertical) { lastVertical = !lastVertical; renderTeams(); } });
 $('buildStamp').textContent = BUILD_VER + ' ' + BUILD_TS;
+restoreFile();
 </script>
 </body>
 </html>

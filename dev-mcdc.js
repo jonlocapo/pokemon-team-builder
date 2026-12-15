@@ -46,7 +46,7 @@ function bootUI(opts = {}) {
     removeEventListener(t, f) { this.ls.delete(f); }
     postMessage(m) { if (io.mute) return; const msg = JSON.parse(JSON.stringify(m)); setTimeout(() => this.self.onmessage({ data: msg }), 0); }
   }
-  const window = { matchMedia: () => ({ matches: io.vertical }), addEventListener: (t, f) => { io.resize = f; } };
+  const window = Object.assign({ matchMedia: () => ({ matches: io.vertical }), addEventListener: (t, f) => { io.resize = f; } }, opts.win);
   const store = opts.store || mem();
   const x = new Function('document', 'localStorage', 'window', 'alert', 'confirm', 'prompt', 'navigator', 'URL', 'Blob', 'Worker', code + ';return n => eval(n);')(
     doc, store, window, m => io.alerts.push(m), m => (io.confirms.push(m), io.confirmAnswer), m => (io.prompts.push(m), io.promptAnswer),
@@ -1147,12 +1147,12 @@ module.exports = async ({ boot, ok }) => {
     ok('a search overtaken during its first pass stops quietly', X('searchPhase') === 'running');
     X('searchPhase = "idle"');
     S.box[2].level = 26;
-    p = X('runSearchPipeline')();
-    const t0 = Date.now();
-    while (Date.now() - t0 < 20000 && X('searchSig') !== X('searchSignature')()) await sleep(5);
-    S.box[1].level = 33;
-    await p;
-    ok('a change during the long pass hands over to a new search', X('searchSig') !== X('searchSignature')() && X('searchPhase') === 'scheduled');
+    let drives = 0;
+    globalThis.__afterDrive = () => { if (++drives === 2) S.box[1].level = 33; };
+    X('(() => { const o = driveAsync; driveAsync = async (it, t) => { const r = await o(it, t); globalThis.__afterDrive(); return r; }; })()');
+    await X('runSearchPipeline')();
+    globalThis.__afterDrive = () => {};
+    ok('a change during the long pass hands over to a new search', X('searchSig') !== X('searchSignature')() && X('searchPhase') === 'scheduled', [X('searchPhase'), X('searchSig') === X('searchSignature')(), X('searchToken')]);
     await settle();
 
     const arrange = X('arrange'), mem = X('slotMemory'), P = (...ids) => ids.map(id => ({ t: { e: { id } } })), ids = r => r.map(p => p.t.e.id).join();
@@ -1164,6 +1164,97 @@ module.exports = async ({ boot, ok }) => {
     X('switchTab')(S.tabs[0].id);
     X('newTab')();
     ok('a new tab forgets the old layouts', mem.size === 0 || [...mem.values()].every(v => v.every(id => S.box.some(e => e.id === id))));
+  }
+
+  console.log('--- mcdc: ui linked file ---');
+  {
+    const later = f => setTimeout(f, 0);
+    const fakeDB = (cfg = {}) => {
+      const data = new Map();
+      const req = run => { const q = {}; later(() => { if (cfg.opFail) q.onerror?.(); else { q.result = run(); q.onsuccess?.(); } }); return q; };
+      const store = { put: (v, k) => req(() => data.set(k, v)), get: k => req(() => data.get(k)), delete: k => req(() => data.delete(k)) };
+      return { data, open: () => { const r = {}; later(() => { if (cfg.openFail) return r.onerror?.(); r.result = { createObjectStore() {}, transaction: () => ({ objectStore: () => store }) }; if (!cfg.opened) { cfg.opened = true; r.onupgradeneeded(); } r.onsuccess(); }); return r; } };
+    };
+    const handle = (name, text, cfg = {}) => {
+      const h = { name, text, writes: 0, perm: cfg.perm ?? 'granted', ask: cfg.ask ?? 'granted',
+        getFile: async () => { if (cfg.readFail) throw new Error('gone'); return { text: async () => h.text }; },
+        createWritable: async () => { if (h.writeFail) throw new Error('locked'); return { write: async d => { h.text = d; h.writes++; }, close: async () => {} }; },
+        queryPermission: async () => h.perm, requestPermission: async () => h.ask };
+      return h;
+    };
+    const flush = () => sleep(400);
+    const picker = { next: null, showOpenFilePicker: async () => { if (!picker.next) throw new Error('AbortError'); return [picker.next]; }, showSaveFilePicker: async () => { if (!picker.next) throw new Error('AbortError'); return picker.next; } };
+
+    const plain = bootUI();
+    await flush();
+    ok('without file access the link buttons stay hidden', plain.$('fileOpen').hidden && plain.$('fileNew').hidden && plain.$('fileUnlink').hidden && plain.$('fileReconnect').hidden);
+
+    const db = fakeDB(), U = bootUI({ win: { ...picker, indexedDB: db } }), X = U.x, S = U.state, $ = U.$;
+    await flush();
+    ok('with file access and nothing linked, Open and New show', !$('fileOpen').hidden && !$('fileNew').hidden && $('fileUnlink').hidden && $('fileName').textContent === '');
+    X('addToBox')({ species: 25, level: 12, nature: 'timid', ability: 'static' }); X('commit')();
+    await X('pickFile')(true);
+    ok('cancelling the picker links nothing', !X('fileHandle'));
+    const fresh = picker.next = handle('run.json', '');
+    await X('pickFile')(true);
+    await flush();
+    const saved = JSON.parse(fresh.text);
+    ok('New writes every tab with natures and abilities to the file', saved.tabs[0].box[0].nature === 'timid' && saved.tabs[0].box[0].ability === 'static' && $('fileName').textContent === '🔗 run.json' && !$('fileUnlink').hidden);
+    ok('the link is remembered', db.data.get('file') === fresh);
+    S.box[0].nature = 'bold'; X('commit')();
+    await flush();
+    ok('every change is written to the file', JSON.parse(fresh.text).tabs[0].box[0].nature === 'bold' && U.store.getItem('pkmnTeamBuilder_v2_fileDirty') === null);
+    fresh.writeFail = true; S.box[0].level = 13; X('commit')();
+    await flush();
+    ok('a failed write asks to reconnect and remembers unsaved changes', !$('fileReconnect').hidden && $('fileName').textContent === '' && U.store.getItem('pkmnTeamBuilder_v2_fileDirty') === '1');
+    S.box[0].level = 14; X('commit')();
+    await flush();
+    fresh.writeFail = false; fresh.ask = 'denied';
+    await X('reconnectFile')();
+    ok('a refused reconnect stays unlinked', !$('fileReconnect').hidden);
+    fresh.ask = 'granted';
+    await X('reconnectFile')();
+    await flush();
+    ok('reconnecting with unsaved changes writes them to the file', JSON.parse(fresh.text).tabs[0].box[0].level === 14 && $('fileReconnect').hidden);
+
+    const other = handle('notes.json', '{"hello":1}');
+    picker.next = other;
+    await X('pickFile')(false);
+    ok('a JSON file that is not a team file is refused and left alone', U.io.alerts.pop() === '✕ notes.json' && other.writes === 0 && X('fileHandle') === fresh);
+    const broken = handle('broken.json', '{oops');
+    picker.next = broken;
+    await X('pickFile')(false);
+    ok('an unreadable file is refused too', U.io.alerts.pop() === '✕ broken.json' && broken.writes === 0);
+    const theirs = handle('theirs.json', JSON.stringify({ app: 'pkmn-team-builder', tabs: [{ id: 3, name: 'ZA', box: [mon(1, 6, { nature: 'adamant', ability: 'blaze' })] }], activeId: 3 }));
+    picker.next = theirs;
+    await X('pickFile')(false);
+    await flush();
+    ok('Open loads the file and keeps it linked', S.tabs.length === 1 && S.box[0].species === 6 && S.box[0].nature === 'adamant' && $('fileName').textContent === '🔗 theirs.json');
+    const gone = handle('gone.json', '', { readFail: true });
+    picker.next = gone;
+    await X('pickFile')(false);
+    ok('a file that cannot be read waits for a reconnect', X('fileHandle') === gone && !$('fileReconnect').hidden);
+    X('unlinkFile')();
+    await flush();
+    ok('Unlink forgets the file', X('fileHandle') === null && !db.data.has('file') && $('fileUnlink').hidden);
+    X('queueFileWrite')();
+    ok('with no link nothing is queued', U.store.getItem('pkmnTeamBuilder_v2_fileDirty') === null);
+
+    db.data.set('file', theirs);
+    theirs.text = JSON.stringify({ app: 'pkmn-team-builder', tabs: [{ id: 1, name: 'ZA', box: [mon(1, 9, { nature: 'modest' })] }], activeId: 1 });
+    const R = bootUI({ win: { ...picker, indexedDB: db }, store: mem() });
+    await flush();
+    ok('on start a linked file with permission loads straight away', R.state.box[0].species === 9 && R.state.box[0].nature === 'modest' && R.$('fileName').textContent === '🔗 theirs.json');
+    theirs.perm = 'prompt';
+    const P = bootUI({ win: { ...picker, indexedDB: db }, store: mem() });
+    await flush();
+    ok('on start a linked file without permission offers Reconnect', !P.$('fileReconnect').hidden && P.$('fileName').textContent === '');
+    const Q = bootUI({ win: { ...picker, indexedDB: fakeDB({ openFail: true }) }, store: mem() });
+    await flush();
+    ok('a blocked browser database just starts unlinked', !Q.x('fileHandle') && !Q.$('fileOpen').hidden);
+    const W = bootUI({ win: { ...picker, indexedDB: fakeDB({ opFail: true, opened: true }) }, store: mem() });
+    await flush();
+    ok('a failed database read starts unlinked', !W.x('fileHandle'));
   }
 
   console.log('--- mcdc: save import ---');
