@@ -152,7 +152,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-
 .part-row .pbar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
 .part-row .pbar.bad > i { background: linear-gradient(90deg, var(--bad), #d99a92); }
 .part-row .pv { text-align: right; color: var(--ink); font-weight: 600; font-size: 10px; }
-.team-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.team-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
 .slot { display: grid; gap: 5px; align-content: start; background: rgba(244,239,227,.6); border: 1.5px solid var(--ink2); border-radius: 4px; padding: 6px 8px; }
 .slot-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .slot-name { font-weight: 700; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2046,7 +2046,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v140'; const BUILD_TS = '2026-12-15';
+const BUILD_VER = 'v141'; const BUILD_TS = '2026-12-15';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();
