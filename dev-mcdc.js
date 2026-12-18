@@ -1370,7 +1370,7 @@ module.exports = async ({ boot, ok }) => {
     ok('a species.h without the enum is still read line by line', X('parseSpeciesH')('SPECIES_PIKACHU = 1010,\n').map.get(1010).nat === 25);
 
     X('openSavImport')();
-    const body = $('modalBody'), inputs = body.findAll(n => n.tagName === 'INPUT'), fileIn = inputs.find(n => n.accept.includes('.sav')), hIn = inputs.find(n => n.accept.includes('.h'));
+    const body = $('modalBody'), inputs = body.findAll(n => n.tagName === 'INPUT'), [fileIn, hIn] = inputs;
     body.find(byText('💾')).click();
     body.find(byText('species.h')).click();
     fileIn.files = []; await fileIn.onchange();
@@ -1392,7 +1392,7 @@ module.exports = async ({ boot, ok }) => {
     X('commit')();
     const all = gen3([pk3({ pid: 41, raw: 25, level: 60, ivw: 0x80000000 }), pk3({ pid: 42, oid: 42, raw: 4, level: 30 }), pk3({ pid: 43, raw: 1, level: 10 }), pk3({ pid: 41, raw: 25, level: 60, ivw: 0x80000000 }), pk3({ pid: 44, raw: 907, nat: 6, level: 50 })]);
     X('openSavImport')();
-    const b2 = $('modalBody'), f2 = b2.findAll(n => n.tagName === 'INPUT').find(n => n.accept.includes('.sav'));
+    const b2 = $('modalBody'), f2 = b2.find(n => n.tagName === 'INPUT');
     S.settings.levelTarget = 30;
     f2.files = [{ arrayBuffer: async () => all.buffer }]; await f2.onchange();
     const rows = () => $('modalBody').findAll(n => n.tagName === 'TR').slice(1).map(r => r.children.map(c => c.textContent).join('|'));
@@ -1405,14 +1405,14 @@ module.exports = async ({ boot, ok }) => {
 
     const evo = gen3([pk3({ pid: 41, raw: 26, level: 65 }), pk3({ pid: 42, oid: 42, raw: 5, level: 31 })]);
     X('openSavImport')();
-    const f3 = $('modalBody').findAll(n => n.tagName === 'INPUT').find(n => n.accept.includes('.sav'));
+    const f3 = $('modalBody').find(n => n.tagName === 'INPUT');
     f3.files = [{ arrayBuffer: async () => evo.buffer }]; await f3.onchange();
     ok('known Pokémon are marked for update', rows().every(r => r.includes('↻')), rows());
     $('modalBody').find(byText('Add 2')).click();
     ok('an evolved Pokémon updates in place and keeps a valid ability', S.box.length === 3 && by(26).level === 65 && by(26).ability === 'static' && by(5).level === 31 && U.io.alerts.pop() === '+0 ↻2', S.box);
 
     X('openSavImport')();
-    const f4 = $('modalBody').findAll(n => n.tagName === 'INPUT').find(n => n.accept.includes('.sav'));
+    const f4 = $('modalBody').find(n => n.tagName === 'INPUT');
     f4.files = [{ arrayBuffer: async () => g1.buffer }]; await f4.onchange();
     ok('a Gen 1 preview names its format and shows no natures or abilities', $('modalBody').find(byText('4 · gen1')) && rows()[0].includes('—'));
     for (const tr of $('modalBody').findAll(n => n.tagName === 'TR').slice(1)) tr.find(byText('Skip')).click();

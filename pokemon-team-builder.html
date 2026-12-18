@@ -260,7 +260,7 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
     <button class="sec sm" id="fileReconnect" title="Allow saving to the linked file again" onclick="reconnectFile()" hidden>🔗 Reconnect</button>
     <div class="menu-wrap">
       <button class="sec" title="Menu" onclick="menuPop.hidden = !menuPop.hidden">☰</button>
-      <div class="menu" id="menuPop" hidden>
+      <div class="menu" id="menuPop" onclick="this.hidden = true" hidden>
         <button title="Import Pokémon from a game save file" onclick="openSavImport()">💾 Save</button>
         <button id="fileOpen" title="Open a team file and save every change to it" onclick="pickFile(false)">🔗 Open</button>
         <button id="fileNew" title="Save every tab to a new file and keep it up to date" onclick="pickFile(true)">🔗 New</button>
@@ -273,7 +273,7 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
       </div>
     </div>
     <button class="sec" title="Settings" onclick="openSettings()">⚙</button>
-    <input type="file" id="importFile" accept=".json" hidden onchange="importState(event)">
+    <input type="file" id="importFile" hidden onchange="importState(event)">
   </div>
 </header>
 <div class="main-grid">
@@ -2100,8 +2100,8 @@ let savBuf = null, savMode = null, savMons = [], customTable = null;
 function openSavImport() {
   savBuf = null; savMode = null; savMons = []; customTable = null;
   const body = showModal('sav', '💾 .sav');
-  const file = Object.assign(el('input'), { type: 'file', accept: '.sav,.srm,.dat', hidden: true });
-  const header = Object.assign(el('input'), { type: 'file', accept: '.h,.txt', hidden: true });
+  const file = Object.assign(el('input'), { type: 'file', hidden: true });
+  const header = Object.assign(el('input'), { type: 'file', hidden: true });
   file.onchange = async () => {
     if (!file.files[0]) return;
     savBuf = new Uint8Array(await file.files[0].arrayBuffer());
@@ -2185,7 +2185,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v146'; const BUILD_TS = '2026-12-18';
+const BUILD_VER = 'v147'; const BUILD_TS = '2026-12-18';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();
