@@ -473,6 +473,13 @@ module.exports = async ({ boot, ok }) => {
     ok('About shows the disclaimer', $('modalBody').find(n => n.textContent.includes('Not affiliated')));
     X('closeModal')();
     ok('closing hides the dialog', $('overlay').hidden === true && X('openOverlay') === null);
+    const under = chain => ({ target: { closest: sel => chain[sel === '[title]' ? 'titled' : 'control'] } });
+    X('explain')(under({ titled: { title: 'Why' } }));
+    ok('tapping a label explains it', $('toast').textContent === 'Why');
+    X('explain')(under({}));
+    ok('tapping anywhere else hides the explanation', $('toast').textContent === '');
+    X('explain')(under({ titled: { title: 'Why' }, control: {} }));
+    ok('tapping a control only runs the control', $('toast').textContent === '');
     U.io.vertical = true;
     U.io.resize();
     U.io.resize();

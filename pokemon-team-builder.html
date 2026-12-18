@@ -73,7 +73,7 @@ textarea { width: 100%; }
 .mini-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; margin-top: 6px; }
 .mini-row select, .mini-row input { width: 100%; }
 #teamList { overflow-y: auto; min-height: 0; }
-@media (max-width: 1050px) {
+@media (min-width: 701px) and (max-width: 1050px) and (min-height: 501px) {
   body { height: auto; overflow-y: auto; }
   .main-grid { grid-template-columns: 1fr; grid-template-rows: none; flex: 0 0 auto; }
   .pane-add { order: 0; grid-column: auto; grid-row: auto; border: none; grid-template-columns: 1fr; grid-template-rows: none; }
@@ -201,9 +201,56 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
 .unk { color: var(--warn); }
 .drop { border: 2px dashed var(--ink2); border-radius: 4px; padding: 16px; text-align: center; color: var(--muted); cursor: pointer; margin-bottom: 10px; }
 .drop:hover { border-color: var(--accent); }
+.bottom-nav, #toast { display: none; }
+@media (max-width: 700px), (max-width: 1050px) and (max-height: 500px) {
+  html { -webkit-text-size-adjust: 100%; }
+  body { padding: 0; height: 100dvh; }
+  input[type=text], input[type=number], select, textarea { font-size: 16px; min-height: 38px; }
+  button { min-height: 38px; touch-action: manipulation; }
+  button.sm { min-height: 36px; font-size: 13.5px; }
+  button.bare { min-height: 0; padding: 8px; margin: -8px; font-size: 15px; }
+  .chip { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; font-size: 13.5px; touch-action: manipulation; }
+  [title] { cursor: pointer; }
+  .topbar { padding: 8px 12px; margin: 0; gap: 8px; }
+  .tabbar { flex-wrap: nowrap; overflow-x: auto; }
+  .tab-chip { flex: none; }
+  .tab-chip .x { padding: 8px 4px; font-size: 14px; }
+  .ver { display: none; }
+  .main-grid { display: flex; }
+  .pane { flex: 1; padding: 12px; border: none; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  body[data-view=box] .pane:not(.pane-box), body[data-view=add] .pane:not(.pane-add), body[data-view=teams] .pane:not(.pane-team) { display: none; }
+  .pane-add { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(240px, 1fr) auto; }
+  #teamList { overflow-y: visible; }
+  .picker-row { padding: 10px 9px; font-size: 15px; }
+  .box-toolbar input { min-width: 0; }
+  .box-toolbar .chip-row { flex-basis: 100%; }
+  .box-toolbar .chip-row .chip { flex: 1 1 auto; padding: 2px 6px; }
+  .card-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); }
+  .mon-del { top: 8px; right: 10px; }
+  .team-card { padding: 10px; }
+  .part-row { grid-template-columns: 64px 1fr 76px; }
+  .team-slots { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
+  .slot-head { flex-wrap: wrap; }
+  .slot-name { max-width: 100%; }
+  .spin { height: 34px; }
+  .spin input[type=text] { min-height: 0; font-size: 16px; }
+  .spin-a { flex-direction: row; }
+  .spin-a button { width: 30px; min-height: 0; font-size: 12px; }
+  .spin-a button + button { border-top: none; border-left: 1px solid var(--ink2); }
+  .w-row { min-height: 34px; }
+  td, th { padding: 3px; }
+  td select { width: 84px; padding: 4px; }
+  td input[type=number] { width: 44px; padding: 4px; }
+  td .chip { padding: 2px 8px; }
+  .modal, .modal.wide { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: none; border-radius: 0; box-shadow: none; }
+  .bottom-nav { display: flex; flex: 0 0 auto; border-top: 3px solid var(--ink); background: var(--paper2); }
+  .bottom-nav button { flex: 1; min-height: 52px; border: none; border-radius: 0; }
+  body[data-view=box] .to-box, body[data-view=add] .to-add, body[data-view=teams] .to-teams { color: var(--accent); background: rgba(74,111,165,.14); }
+  #toast:not(:empty) { display: block; position: fixed; left: 12px; right: 12px; bottom: 64px; z-index: 300; background: var(--ink); color: var(--paper); border-radius: 4px; padding: 10px 14px; font-size: 14px; }
+}
 </style>
 </head>
-<body>
+<body data-view="box" onclick="explain(event)">
 <header class="topbar">
   <div class="tabbar" id="tabbar"></div>
   <div class="topbar-right">
@@ -248,7 +295,7 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
       <div class="picker-box">
         <div class="picker-count" id="pickerCount"></div>
         <div class="picker-filters" id="pickerFilters"></div>
-        <div class="picker-list" id="pickerList"></div>
+        <div class="picker-list" id="pickerList" ontouchend="pickerSearch.blur()"></div>
       </div>
     </div>
     <div id="pendingAdd"></div>
@@ -258,6 +305,12 @@ td, th { padding: 3px 6px; border-bottom: 1px solid var(--ink2); text-align: lef
     <div id="teamList"></div>
   </section>
 </div>
+<nav class="bottom-nav">
+  <button class="to-box" onclick="document.body.dataset.view = 'box'">📦 Box</button>
+  <button class="to-add" onclick="document.body.dataset.view = 'add'">＋ Add</button>
+  <button class="to-teams" onclick="document.body.dataset.view = 'teams'">★ Teams</button>
+</nav>
+<div id="toast"></div>
 <div class="overlay" id="overlay" hidden onclick="if (event.target === this) closeModal()">
   <div class="modal" id="modal">
     <div class="modal-head"><div><div class="modal-title" id="modalTitle"></div><div class="hint" id="modalSub"></div></div><button class="sec sm" onclick="closeModal()">✕</button></div>
@@ -1228,6 +1281,10 @@ function el(tag, cls, ...kids) {
 }
 const on = (n, ev, fn) => { n['on' + ev] = fn; return n; };
 const titled = (n, t) => { n.title = t; return n; };
+function explain(ev) {
+  const control = ev.target.closest('button, input, select, .chip');
+  $('toast').textContent = control ? '' : ev.target.closest('[title]')?.title;
+}
 const btn = (text, fn, cls = 'sec sm') => on(el('button', cls, text), 'click', fn);
 const chip = (label, active, fn, cls = '') => on(el('span', 'chip' + (active ? ' on' : '') + (cls ? ' ' + cls : ''), label), 'click', fn);
 const icon = (src, title) => { const i = el('img', 'ico'); i.src = src; i.alt = i.title = title; return i; };
@@ -1389,7 +1446,7 @@ let searchSig = null, searchResults = null, searchToken = 0, searchPhase = 'idle
 const SLOT_ORDER = ['normal', 'fighting', 'flying', 'poison', 'ground', 'rock', 'bug', 'ghost', 'steel', 'fire', 'water', 'grass', 'electric', 'psychic', 'ice', 'dragon', 'dark', 'fairy'];
 const typeRank = v => SLOT_ORDER.indexOf(v.types[0]) * 19 + SLOT_ORDER.indexOf(v.types[1]) + 1;
 const bySlot = (a, b) => typeRank(a.v) - typeRank(b.v) || a.t.e.species - b.t.e.species || a.t.e.id - b.t.e.id;
-const isVertical = () => !!window.matchMedia('(max-width: 1050px)').matches;
+const isVertical = () => !!window.matchMedia('(min-width: 701px) and (max-width: 1050px) and (min-height: 501px)').matches;
 function chosenTeamResult() {
   if (!state.chosenTeam?.length) return null;
   const profiles = computeProfiles();
@@ -1696,7 +1753,7 @@ function openMassEdit() {
   body.append(table, el('div', 'actions', btn('Done', closeModal, '')));
 }
 function openAbout() {
-  const body = showModal('about', 'ⓘ');
+  const body = showModal('about', 'ⓘ', BUILD_VER + ' ' + BUILD_TS);
   const link = el('a', null, '♥ ko-fi');
   Object.assign(link, { href: 'PLACEHOLDER_TIP_LINK', target: '_blank', rel: 'noopener' });
   body.append(el('p', null, link), el('p', 'hint', 'Unofficial. Not affiliated with Nintendo, Game Freak or the SoulGold team.'));
@@ -2128,7 +2185,7 @@ function parseSpeciesH(text) {
   return { identityMax: 905, map };
 }
 
-const BUILD_VER = 'v145'; const BUILD_TS = '2026-12-15';
+const BUILD_VER = 'v146'; const BUILD_TS = '2026-12-18';
 load();
 uid = Math.max(0, ...state.box.map(x => x.id)) + 1;
 renderAll();
