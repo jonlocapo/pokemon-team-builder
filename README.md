@@ -27,14 +27,14 @@ I am a manager, not a software engineer. I acted as product owner and tester, an
 My part of the work:
 
 - **Defining the rules.** Most of the effort went into turning intuitions into precise rules. One example: a shiny Pokémon should keep evolving unless another shiny already covers its evolution line, while a shiny evolution does count for a plain pre-evolution. Rules like that only become clear once you see the tool get them wrong.
-- **Testing against real play.** I used the tool through a full playthrough and reported every result that looked off. The commit history records 105 versions over two months, each one a specific correction.
-- **Insisting on regression checks.** Every bug fix comes with a check in `dev-checks.js` so it cannot quietly return. The suite currently runs 119 checks.
+- **Testing against real play.** I used the tool through a full playthrough and reported every result that looked off. The commit history records 147 versions over four months, each one a specific correction.
+- **Insisting on regression checks.** Every bug fix comes with a check in `dev-checks.js` so it cannot quietly return. The suite currently runs more than 750 checks.
 
-The whole app lives in one HTML file on purpose: it opens with a double-click, works offline and needs no build step, which suited a personal tool used mid-game. The trade-off is a large file (about 5,000 lines of code plus the embedded Pokédex), and a team project would split it into modules.
+The whole app lives in one HTML file on purpose: it opens with a double-click, works offline and needs no build step, which suited a personal tool used mid-game. The trade-off is a large file (about 2,000 lines of code plus the embedded Pokédex), and a team project would split it into modules.
 
 ## Run it locally
 
-Download `pokemon-team-builder.html` and open it in any modern browser. Your box is saved in the browser's local storage.
+Download `pokemon-team-builder.html` and open it in any modern browser, on a computer or a phone. Your box is saved in the browser's local storage.
 
 To run the regression checks (requires [Node.js](https://nodejs.org)):
 
